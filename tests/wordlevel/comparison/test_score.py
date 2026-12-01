@@ -5,8 +5,8 @@ import pytest
 from polars import col
 from polars.testing import assert_frame_equal, assert_frame_not_equal
 
-from wordlevel.comparison.comparison import Comparison
-from wordlevel.comparison.score import Scorer
+from wordlevel.comparison.comparison import ComparisonExpr
+from wordlevel.comparison.score import ComparisonScorer
 from wordlevel.constants import (
     COMPARISON_ATTRIBUTION,
     IS_BORROWED_COL,
@@ -32,11 +32,11 @@ def df_mock() -> pl.DataFrame:
 
 
 def test_accessing_scorer_via_comparison() -> None:
-    """Verify comparison.score returns Scorer with correct reference."""
-    comparison = Comparison("ref", "cmp")
+    """Verify comparison.score returns ComparisonScorer with correct reference."""
+    comparison = ComparisonExpr("ref", "cmp")
 
-    assert isinstance(comparison.score, Scorer)
-    assert comparison.score._comparison is comparison
+    assert isinstance(comparison.score, ComparisonScorer)
+    assert comparison.score._expr is comparison
 
 
 class TestScoreFunctionWiring:
@@ -84,15 +84,15 @@ class TestScoreFunctionWiring:
         expected_weighted_avg,
         expected_attributed_by,
     ) -> None:
-        """All scoring methods return properly structured Comparison objects with correct metadata."""
+        """All scoring methods return properly structured ComparisonExpr objects with correct metadata."""
         corpus1 = "freq_1990"
         corpus2 = "freq_2000"
 
-        comparison = Comparison(corpus1, corpus2)
+        comparison = ComparisonExpr(corpus1, corpus2)
         result = score_func(comparison.score)
 
-        # Returns new Comparison instance
-        assert isinstance(result, Comparison)
+        # Returns new ComparisonExpr instance
+        assert isinstance(result, ComparisonExpr)
         assert result is not comparison
 
         # Preserves original fields
@@ -116,7 +116,7 @@ class TestScoreFunctionWiring:
 
     def test_frequency_scorer_wiring(self, df_mock):
         """Frequency scorer produces scores whose sign matches the raw frequency comparison direction."""
-        comparison = Comparison("ref", "cmp")
+        comparison = ComparisonExpr("ref", "cmp")
         df_result = comparison.score.frequency()._state.resolve()(df_mock, "word")
 
         check_expr = (col("cmp") >= col("ref")) == (col("comparison_score") >= 0)
@@ -133,7 +133,7 @@ class TestScoreFunctionWiring:
     )
     def test_weighted_avg_scorer_wiring(self, df_mock, score_func):
         """Weighted average scorers wire frequency columns to produce correctly-directed shift components."""
-        comparison = Comparison("ref", "cmp")
+        comparison = ComparisonExpr("ref", "cmp")
         result = score_func(comparison.score)
         df_result = result._state.resolve()(df_mock, "word")
 
@@ -182,7 +182,7 @@ class TestScoreFunctionWiring:
         in the reference. Rank attribution gives 'comparison' (cmp_rank <= ref_rank); frequency
         attribution gives 'reference' (ref > cmp).
         """
-        comparison = Comparison("ref", "cmp")
+        comparison = ComparisonExpr("ref", "cmp")
         df_result = score_func(comparison.score)._state.resolve()(df_mock, "word")
 
         cat_attribution = df_result.filter(col("word") == "cat")["attribution"].item()
@@ -202,7 +202,7 @@ class TestScoreFunctionWiring:
         Checks the invariant: attribution follows the direction of the total shift. A contribution
         with the same sign as the total shift reinforces it; otherwise it offsets it.
         """
-        comparison = Comparison("ref", "cmp")
+        comparison = ComparisonExpr("ref", "cmp")
         df_result = score_func(comparison.score)._state.resolve()(df_mock, "word")
 
         total_shift_pos = df_result.select(col("comparison_score").sum() >= 0).item()
@@ -223,7 +223,7 @@ class TestScoreFunctionWiring:
                 "cmp": [1, 2, 4],  # comparison has 'dog'
             }
         )
-        comparison = Comparison("ref", "cmp")
+        comparison = ComparisonExpr("ref", "cmp")
         plan = comparison.score.kullback_leibler_divergence()._state.resolve()
 
         with pytest.raises(ValueError, match="Kullback-Leibler divergence is infinite"):
@@ -246,7 +246,7 @@ class TestScoreFunctionWiring:
         self, df_mock, score_func, parameter, value1, value2
     ) -> None:
         """ """
-        comparison = Comparison("ref", "cmp")
+        comparison = ComparisonExpr("ref", "cmp")
         result1 = score_func(comparison.score, {parameter: value1})
         result2 = score_func(comparison.score, {parameter: value2})
 
@@ -269,7 +269,7 @@ class TestScoreFunctionWiring:
     )
     def test_reference_score_wiring(self, df_mock, score_func):
         """ """
-        comparison = Comparison("ref", "cmp")
+        comparison = ComparisonExpr("ref", "cmp")
         result_ref1 = score_func(comparison.score, 0)
         result_ref2 = score_func(comparison.score, "mean")
         result_ref3 = score_func(comparison.score, col(NORMED_FREQ_REF_COL).pow(2).sum())
@@ -295,10 +295,10 @@ class TestAliasing:
         ],
     )
     def test_default_comparison_aliases(self, alias, method_name):
-        """Test _return_comparison uses provided alias or generates default."""
-        comparison = Comparison("freq_1990", "freq_2000")._update_state(alias=alias)
+        """Test _return_expr uses provided alias or generates default."""
+        comparison = ComparisonExpr("freq_1990", "freq_2000")._update_state(alias=alias)
 
-        result = comparison.score._return_comparison(
+        result = comparison.score._return_expr(
             score_plan=lambda x: x,
             method=method_name,
             parameters={"param1": "value1"},
@@ -332,7 +332,7 @@ class TestAliasing:
     )
     def test_method_aliases_are_equivalent(self, df_mock, method_alias, method) -> None:
         """"""
-        comparison = Comparison("ref", "cmp")
+        comparison = ComparisonExpr("ref", "cmp")
 
         method_result = method(comparison.score)
         alias_result = method_alias(comparison.score)
@@ -372,7 +372,7 @@ class TestEdgeCases:
             }
         )
 
-        comparison = Comparison("my_ref", "my_cmp")
+        comparison = ComparisonExpr("my_ref", "my_cmp")
         result = score_func(comparison.score)
 
         assert result._state.resolve()(df_raw, "word").lazy().collect().height > 0
@@ -389,7 +389,7 @@ class TestEdgeCases:
     )
     def test_plan_uses_provided_token_col(self, df_mock, score_func):
         """Plans use the token_col passed at execution time, not a hardcoded value."""
-        comparison = Comparison("ref", "cmp")
+        comparison = ComparisonExpr("ref", "cmp")
         result = score_func(comparison.score)
 
         df_renamed = df_mock.rename({"word": "token"})
@@ -409,7 +409,7 @@ class TestEdgeCases:
 
     def test_rank_divergence_with_negative_alpha(self, df_mock):
         """Test that rank_divergence raises ValueError for negative alpha."""
-        comparison = Comparison("ref", "cmp")
+        comparison = ComparisonExpr("ref", "cmp")
         result = comparison.score.rank_divergence(alpha=-1.0)
 
         # Error should be raised during plan execution
@@ -417,8 +417,8 @@ class TestEdgeCases:
             result._state.resolve()(df_mock, "word")
 
     def test_calling_score_twice_overrides_previous(self, df_mock):
-        """Calling a second scoring method on a scored Comparison overrides the first."""
-        comparison = Comparison("ref", "cmp")
+        """Calling a second scoring method on a scored ComparisonExpr overrides the first."""
+        comparison = ComparisonExpr("ref", "cmp")
 
         scored_once = comparison.score.rank_divergence()
         scored_twice = scored_once.score.jensen_shannon_divergence()
@@ -439,7 +439,7 @@ class TestLexiconScorer:
         The join runs as a plan of its own rather than nested inside the score plan, so that
         operations can be slotted between joining a lexicon and scoring with it.
         """
-        comparison = Comparison("ref", "cmp").score.lexicon(lexicon={"the": 1.0, "cat": 5.0})
+        comparison = ComparisonExpr("ref", "cmp").score.lexicon(lexicon={"the": 1.0, "cat": 5.0})
         join_plan = comparison._state.lexicon_join_plan
 
         assert join_plan is not None
@@ -451,17 +451,17 @@ class TestLexiconScorer:
 
     def test_rescoring_without_a_lexicon_clears_the_join_plan(self) -> None:
         """A lexicon join belongs to the lexicon method, so scoring another way discards it."""
-        comparison = Comparison("ref", "cmp").score.lexicon(lexicon={"the": 1.0, "cat": 5.0})
+        comparison = ComparisonExpr("ref", "cmp").score.lexicon(lexicon={"the": 1.0, "cat": 5.0})
 
         assert comparison.score.shannon_entropy()._state.lexicon_join_plan is None
 
     def test_lexicon_object_execution(self, df_mock) -> None:
-        """A Lexicon object flows through Scorer.lexicon() to plan execution without error."""
+        """A Lexicon object flows through ComparisonScorer.lexicon() to plan execution without error."""
         lexicon = Lexicon(
             lf=pl.LazyFrame({"token": ["the", "cat", "dog"], "score": [1.0, 5.0, -3.0]}),
             center=5.0,
         )
-        comparison = Comparison("ref", "cmp")
+        comparison = ComparisonExpr("ref", "cmp")
         df_result = comparison.score.lexicon(lexicon=lexicon)._state.resolve()(df_mock, "word")
 
         assert SCORE_COL in df_result.columns
@@ -473,7 +473,7 @@ class TestLexiconScorer:
             lf=pl.LazyFrame({"token": ["the", "cat", "dog"], "score": [1.0, 5.0, -3.0]}),
             center=5.0,
         )
-        comparison = Comparison("ref", "cmp")
+        comparison = ComparisonExpr("ref", "cmp")
         result = comparison.score.lexicon(lexicon=lexicon)
 
         assert result._state.parameters["reference_score"] == 0
@@ -484,21 +484,21 @@ class TestLexiconScorer:
             lf=pl.LazyFrame({"token": ["the", "cat", "dog"], "score": [1.0, 5.0, -3.0]}),
             center=5.0,
         )
-        comparison = Comparison("ref", "cmp")
+        comparison = ComparisonExpr("ref", "cmp")
         result = comparison.score.lexicon(lexicon=lexicon, reference_score="center")
 
         assert result._state.parameters["reference_score"] == lexicon.center
 
     def test_center_without_lexicon_raises(self) -> None:
         """reference_score='center' raises ValueError when no Lexicon object is provided."""
-        comparison = Comparison("ref", "cmp")
+        comparison = ComparisonExpr("ref", "cmp")
 
         with pytest.raises(ValueError, match="center"):
             comparison.score.lexicon(lexicon={"the": 1.0}, reference_score="center")
 
     def test_weighted_avg_output_columns(self, df_mock) -> None:
         """Plan is wired to weighted_average_score_plan, producing all weighted-avg columns."""
-        comparison = Comparison("ref", "cmp")
+        comparison = ComparisonExpr("ref", "cmp")
         df_result = comparison.score.lexicon(
             lexicon={"the": 1.0, "cat": 5.0, "dog": -3.0}
         )._state.resolve()(df_mock, "word")
@@ -510,7 +510,7 @@ class TestLexiconScorer:
 
     def test_lexicon_scores_affect_comparison_score(self, df_mock) -> None:
         """Different lexicons produce different comparison scores, proving lexicon scores flow through."""
-        comparison = Comparison("ref", "cmp")
+        comparison = ComparisonExpr("ref", "cmp")
         df_flat = comparison.score.lexicon(
             lexicon={"the": 1.0, "cat": 1.0, "dog": 1.0}
         )._state.resolve()(df_mock, "word")
@@ -528,7 +528,7 @@ class TestLexiconScorer:
         lex_a = {"the": 1.0, "cat": 5.0, "dog": -3.0}
         lex_b = {"the": -1.0, "cat": 2.0, "dog": 8.0}
 
-        comparison = Comparison("ref", "cmp")
+        comparison = ComparisonExpr("ref", "cmp")
         df_single = comparison.score.lexicon(lexicon=lex_a)._state.resolve()(df_mock, "word")
         df_split = comparison.score.lexicon(
             lexicon_reference=lex_a, lexicon_comparison=lex_b
@@ -542,7 +542,7 @@ class TestLexiconScorer:
     def test_scored_in_one_lexicon_parameter_wiring(self, df_mock) -> None:
         """Borrowing and imputing score a token that only one lexicon scores differently."""
         df_borrow, df_zero = [
-            Comparison("ref", "cmp")
+            ComparisonExpr("ref", "cmp")
             .score.lexicon(
                 lexicon_reference={"the": 1.0, "cat": 5.0},  # missing "dog"
                 lexicon_comparison={"the": 2.0, "cat": 5.0, "dog": -3.0},
@@ -557,14 +557,14 @@ class TestLexiconScorer:
     def test_invalid_scored_in_one_lexicon_raises(self) -> None:
         """An unrecognized string is rejected when the comparison is built, not when resolved."""
         with pytest.raises(ValueError, match="scored_in_one_lexicon"):
-            Comparison("ref", "cmp").score.lexicon(
+            ComparisonExpr("ref", "cmp").score.lexicon(
                 lexicon={"the": 1.0},
                 scored_in_one_lexicon="median",  # type: ignore[arg-type]
             )
 
     def test_borrowed_flag_survives_scoring(self, df_mock) -> None:
         """`is_borrowed` is passed through the weighted-average plan into the scored dataframe."""
-        comparison = Comparison("ref", "cmp")
+        comparison = ComparisonExpr("ref", "cmp")
         df_result = comparison.score.lexicon(
             lexicon_reference={"the": 1.0, "cat": 5.0},  # missing "dog"
             lexicon_comparison={"the": 2.0, "dog": -3.0},  # missing "cat"
@@ -576,7 +576,7 @@ class TestLexiconScorer:
 
     def test_no_borrowed_flag_unless_borrowing(self, df_mock) -> None:
         """The `is_borrowed` column is only added when borrowing."""
-        comparison = Comparison("ref", "cmp")
+        comparison = ComparisonExpr("ref", "cmp")
         df_result = comparison.score.lexicon(
             lexicon={"the": 1.0, "cat": 5.0}, scored_in_one_lexicon=0.0
         )._state.resolve()(df_mock, "word")
@@ -588,7 +588,7 @@ class TestLexiconScorer:
         A token the lexicon does not score has no score to weight, so it cannot contribute to the
         weighted average and is dropped from the comparison.
         """
-        comparison = Comparison("ref", "cmp")
+        comparison = ComparisonExpr("ref", "cmp")
         df_result = comparison.score.lexicon(lexicon={"the": 1.0, "cat": 5.0})._state.resolve()(
             df_mock, "word"
         )
@@ -601,7 +601,7 @@ class TestLexiconScorer:
         score at all is still dropped, rather than given the imputed value.
         """
         df_result = (
-            Comparison("ref", "cmp")
+            ComparisonExpr("ref", "cmp")
             .score.lexicon(lexicon={"the": 1.0, "cat": 5.0}, scored_in_one_lexicon=0.0)
             ._state.resolve()(df_mock, "word")
         )
@@ -614,7 +614,7 @@ class TestLexiconScorer:
         the frequency mass instead of the mass being spread over the tokens both lexicons score.
         """
         dropped, imputed = [
-            Comparison("ref", "cmp")
+            ComparisonExpr("ref", "cmp")
             .score.lexicon(
                 lexicon_reference={"the": 1.0, "cat": 5.0},  # missing "dog"
                 lexicon_comparison={"the": 2.0, "cat": 5.0, "dog": -3.0},
@@ -635,7 +635,7 @@ class TestLexiconScorer:
         """
         lexicon = {"the": 1.0, "cat": 5.0}  # "dog" is in the corpora but not the lexicon
         df_result = (
-            Comparison("ref", "cmp")
+            ComparisonExpr("ref", "cmp")
             .score.lexicon(lexicon=lexicon, reference_score="mean")
             ._state.resolve()(df_mock, "word")
         )
@@ -655,7 +655,7 @@ class TestLexiconScorer:
         """
         lexicon = {"the": 1.0, "cat": 5.0}  # "dog" is in the corpora but not the lexicon
         df_result = (
-            Comparison("ref", "cmp")
+            ComparisonExpr("ref", "cmp")
             .score.lexicon(lexicon=lexicon, reference_score=0)
             ._state.resolve()(df_mock, "word")
         )
@@ -671,7 +671,7 @@ class TestLexiconScorer:
         differences cancel once each corpus's frequencies sum to one over the scored vocabulary.
         """
         totals = [
-            Comparison("ref", "cmp")
+            ComparisonExpr("ref", "cmp")
             .score.lexicon(lexicon={"the": 1.0, "cat": 5.0}, reference_score=reference_score)
             ._state.resolve()(df_mock, "word")[SCORE_COL]
             .sum()
@@ -695,7 +695,7 @@ class TestLexiconDataframeBackends:
     def df_scores(self, df_mock, df_lexicon) -> pl.DataFrame:
         """The scores the lexicon produces when it is supplied as a Polars dataframe."""
         return (
-            Comparison("ref", "cmp")
+            ComparisonExpr("ref", "cmp")
             .score.lexicon(
                 lexicon=df_lexicon,
                 lexicon_token_col="token",
@@ -706,7 +706,7 @@ class TestLexiconDataframeBackends:
 
     def test_pandas_lexicon(self, df_mock, df_lexicon, df_scores) -> None:
         df_result = (
-            Comparison("ref", "cmp")
+            ComparisonExpr("ref", "cmp")
             .score.lexicon(
                 lexicon=df_lexicon.to_pandas(),
                 lexicon_token_col="token",
@@ -719,7 +719,7 @@ class TestLexiconDataframeBackends:
 
     def test_pyarrow_lexicon(self, df_mock, df_lexicon, df_scores) -> None:
         df_result = (
-            Comparison("ref", "cmp")
+            ComparisonExpr("ref", "cmp")
             .score.lexicon(
                 lexicon=df_lexicon.to_arrow(),
                 lexicon_token_col="token",
@@ -734,7 +734,7 @@ class TestLexiconDataframeBackends:
         # DuckDB resolves the table name against the local scope of the calling frame
         df_native = df_lexicon  # ruff: ignore[F841]
         df_result = (
-            Comparison("ref", "cmp")
+            ComparisonExpr("ref", "cmp")
             .score.lexicon(
                 lexicon=duckdb.sql("SELECT * FROM df_native"),
                 lexicon_token_col="token",
@@ -751,7 +751,7 @@ class TestLexiconDataframeBackends:
         reader = pa.RecordBatchReader.from_batches(table.schema, table.to_batches())
 
         df_result = (
-            Comparison("ref", "cmp")
+            ComparisonExpr("ref", "cmp")
             .score.lexicon(
                 lexicon=reader,
                 lexicon_token_col="token",
@@ -768,7 +768,7 @@ class TestLexiconDataframeBackends:
         corpora through two different backends reproduces the single-lexicon result.
         """
         df_result = (
-            Comparison("ref", "cmp")
+            ComparisonExpr("ref", "cmp")
             .score.lexicon(
                 lexicon_reference=df_lexicon.to_pandas(),
                 lexicon_comparison=df_lexicon.to_arrow(),
@@ -791,7 +791,7 @@ class TestLexiconDataframeBackends:
         )
 
         df_result = (
-            Comparison("ref", "cmp")
+            ComparisonExpr("ref", "cmp")
             .score.lexicon(
                 lexicon=df_lexicon.lazy(),
                 lexicon_token_col="token",

@@ -8,7 +8,7 @@ from polars.testing import assert_frame_equal
 
 from wordlevel.catalog.catalog import Catalog
 from wordlevel.catalog.constructors import CatalogData, _normalize_frequency_columns
-from wordlevel.comparison.comparison import ComparisonResult
+from wordlevel.comparison.comparison import Comparison
 from wordlevel.constants import NORMALIZATION_SUFFIX, TOKEN
 from wordlevel.datasets.dataset import Dataset
 
@@ -71,8 +71,8 @@ def get_mock_freqs(words):
 
 
 @pytest.fixture
-def mock_comparison_result(df_mock, freq_cols) -> ComparisonResult:
-    return ComparisonResult(
+def mock_comparison_result(df_mock, freq_cols) -> Comparison:
+    return Comparison(
         _lf=df_mock,
         reference=freq_cols[0],
         comparison=freq_cols[1],
@@ -490,7 +490,7 @@ class TestConstructorMutation:
         original_comparisons = cl_new._comparisons.copy()
 
         # Mutate the original's comparisons dict
-        new_result = ComparisonResult(
+        new_result = Comparison(
             _lf=df_mock,
             reference="a",
             comparison="b",

@@ -6,9 +6,9 @@ from polars import col
 from polars.testing import assert_frame_equal
 
 from wordlevel.catalog.catalog import Catalog
-from wordlevel.comparison.comparison import Comparison, comp
+from wordlevel.comparison.comparison import ComparisonExpr, comp
 from wordlevel.comparison.core.exclude import ExcludeCorpus, RankTies
-from wordlevel.comparison.score import Scorer
+from wordlevel.comparison.score import ComparisonScorer
 
 
 LEXICON = {"the": 1.0, "cat": 5.0, "dog": 2.0, "ran": 3.0}
@@ -54,7 +54,7 @@ class TestExcludeTokens:
         ],
     )
     def test_matches_a_catalog_built_without_the_tokens(
-        self, df_mock: pl.DataFrame, score_func: Callable[[Scorer], Comparison]
+        self, df_mock: pl.DataFrame, score_func: Callable[[ComparisonScorer], ComparisonExpr]
     ) -> None:
         """
         Excluding a token is equivalent to never having it in the corpora, for every scoring
