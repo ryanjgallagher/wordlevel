@@ -1,155 +1,426 @@
+import polars as pl
 import pytest
+from polars.testing import assert_frame_equal
 
-from wordlevel.comparison.comparison import Comparison, comp
-from wordlevel.comparison.exclude import ComparisonExcluder
-from wordlevel.comparison.score import Scorer
-
-
-def test_initialization_defaults() -> None:
-    """Test that optional fields default to None or empty values."""
-    comparison = Comparison("ref", "cmp")
-
-    assert comparison._state.alias is None
-    assert comparison._state.method is None
-    assert comparison._state.is_weighted_avg is None
-    assert comparison._state.attributed_by is None
-    assert comparison._state.score_plan is None
-    assert comparison._state.parameters == {}
-    assert isinstance(comparison._state.parameters, dict)
+from wordlevel.comparison.comparison import Comparison, ComparisonExpr, comp
+from wordlevel.constants import FREQ_CMP_COL, FREQ_REF_COL, NORMALIZATION_CONSTANT_COL
 
 
-def test_with_state_populates_internal_fields() -> None:
-    """Test that `_with_state` stores every internal field."""
+# ============================================================================
+# Fixtures
+# ============================================================================
 
-    def mock_function(df, token_col, normalization_suffix):
-        return df
 
-    mock_plan = mock_function
-    params = {"alpha": 1.5, "base": 2}
-
-    comparison = Comparison("ref_col", "cmp_col")._update_state(
-        alias="my_alias",
-        method="jensen_shannon",
-        is_weighted_avg=True,
-        attributed_by="frequency",
-        score_plan=mock_plan,
-        parameters=params,
+@pytest.fixture
+def df_mock() -> pl.DataFrame:
+    """Simple test DataFrame with reference and comparison columns."""
+    return pl.DataFrame(
+        {
+            "word": ["the", "cat", "dog"],
+            "ref": [100, 50, 25],
+            "cmp": [20, 30, 80],
+        }
     )
 
-    assert comparison._state.reference == "ref_col"
-    assert comparison._state.comparison == "cmp_col"
-    assert comparison._state.alias == "my_alias"
-    assert comparison._state.method == "jensen_shannon"
-    assert comparison._state.is_weighted_avg is True
-    assert comparison._state.attributed_by == "frequency"
-    assert comparison._state.score_plan is mock_plan
-    assert comparison._state.parameters == {"alpha": 1.5, "base": 2}
-    assert comparison._state.parameters is not params  # Parameters are copied
+
+@pytest.fixture
+def simple_plan():
+    """Basic scoring plan that adds a comparison_score column."""
+
+    def plan(df: pl.DataFrame | pl.LazyFrame, token_col: str) -> pl.DataFrame | pl.LazyFrame:
+        return df.with_columns((pl.col(FREQ_REF_COL) - pl.col(FREQ_CMP_COL)).alias("difference"))
+
+    return plan
 
 
-@pytest.mark.parametrize("alias", ["alias1", "another_alias"])
-def test_alias(alias: str) -> None:
-    """Test that alias() returns a new Comparison with the specified alias."""
-    comparison = Comparison("ref", "cmp")
-    new_comparison = comparison.alias(alias)
-
-    assert isinstance(new_comparison, Comparison)
-    assert new_comparison is not comparison
-
-    assert new_comparison._state.alias == alias
-    assert comparison._state.alias is None
-
-    assert new_comparison._state.reference == comparison._state.reference
-    assert new_comparison._state.comparison == comparison._state.comparison
-
-
-def test_alias_chaining() -> None:
-    """Test that alias() can be called multiple times."""
-    comparison = Comparison("ref", "cmp")
-
-    new_comparison1 = comparison.alias("first")
-    new_comparison2 = new_comparison1.alias("second")
-
-    assert comparison._state.alias is None
-    assert new_comparison1._state.alias == "first"
-    assert new_comparison2._state.alias == "second"
-
-    assert new_comparison2 is not new_comparison1
-    assert new_comparison1 is not comparison
-
-
-def test_alias_preserves_scoring_parameters() -> None:
-    """Test that alias() preserves method, plan, and parameters from scoring."""
-    comparison = Comparison("ref", "cmp")._update_state(
-        method="jensen_shannon",
+@pytest.fixture
+def valid_comparison(simple_plan) -> ComparisonExpr:
+    """ComparisonExpr with all required fields populated."""
+    return ComparisonExpr("ref", "cmp")._update_state(
+        alias="test_alias",
+        method="test_method",
+        is_weighted_avg=False,
+        is_nonnegative=False,
+        attributed_by="frequency",
+        score_plan=simple_plan,
         parameters={"alpha": 1.0},
-        is_weighted_avg=True,
-        attributed_by="frequency",
     )
 
-    new_comparison = comparison.alias("my_alias")
 
-    assert new_comparison._state.method == "jensen_shannon"
-    assert new_comparison._state.parameters == {"alpha": 1.0}
-    assert new_comparison._state.is_weighted_avg is True
-    assert new_comparison._state.attributed_by == "frequency"
+# ============================================================================
+# TestInitialization - Test direct construction
+# ============================================================================
+@pytest.mark.parametrize(
+    "method,is_weighted_avg,is_nonnegative,attributed_by,parameters",
+    [
+        ("rank_divergence", False, True, "rank", {"alpha": 1.0}),
+        ("proportion", False, False, "frequency", {}),
+        ("jensen_shannon_divergence", True, True, "frequency", {"alpha": 1.0, "base": 2}),
+    ],
+)
+def test_initialization(
+    df_mock, method, is_weighted_avg, is_nonnegative, attributed_by, parameters
+) -> None:
+    """Test initialization with different scoring methods and parameters."""
+    result = Comparison(
+        _lf=df_mock.lazy(),
+        reference="ref",
+        comparison="cmp",
+        alias=f"{method}_test",
+        method=method,
+        is_weighted_avg=is_weighted_avg,
+        is_nonnegative=is_nonnegative,
+        attributed_by=attributed_by,
+        parameters=parameters,
+    )
 
-
-def test_no_shared_state_of_parameters_between_instances() -> None:
-    """Test that parameters dict isn't shared between instances."""
-    comp1 = Comparison("ref1", "cmp1")
-    comp2 = Comparison("ref2", "cmp2")
-
-    comp1._state.parameters["key"] = "value"
-
-    assert "key" not in comp2._state.parameters
-    assert comp2._state.parameters == {}
-
-
-def test_no_shared_state_of_parameters_when_chaining() -> None:
-    """Test that parameters dict isn't shared between original and aliased instances."""
-    comp1 = Comparison("ref", "cmp")._update_state(parameters={"alpha": 1.0})
-    comp2 = comp1.alias("foo")
-
-    comp2._state.parameters["alpha"] = 2.0
-
-    # Check that the original comparison is unaffected
-    assert comp1._state.parameters == {"alpha": 1.0}
-    assert comp2._state.parameters == {"alpha": 2.0}
-
-
-def test_external_mutation_of_parameters() -> None:
-    """Test that external mutation of parameters dict doesn't affect Comparison."""
-    params = {"alpha": 1.0}
-    comparison = Comparison("ref", "cmp")._update_state(parameters=params)
-
-    params["alpha"] = 2.0
-
-    # Check that the original comparison is unaffected
-    assert comparison._state.parameters == {"alpha": 1.0}
+    assert result.reference == "ref"
+    assert result.comparison == "cmp"
+    assert result.alias == f"{method}_test"
+    assert result.method == method
+    assert result.is_weighted_avg == is_weighted_avg
+    assert result.is_nonnegative == is_nonnegative
+    assert result.attributed_by == attributed_by
+    assert result.parameters == parameters
+    assert isinstance(result._lf, pl.LazyFrame)
 
 
-def test_scorer_integration() -> None:
-    """ """
-    comparison = Comparison("ref", "cmp")
+@pytest.mark.parametrize(
+    "attributed_by,expected_labels",
+    [
+        ("frequency", ("reference", "comparison")),
+        ("rank", ("reference", "comparison")),
+        ("score_sign", ("reinforce", "offset")),
+    ],
+)
+def test_attribution_labels(df_mock, attributed_by, expected_labels) -> None:
+    """`attribution_labels` exposes the label pair for the comparison's attribution type."""
+    result = Comparison(
+        _lf=df_mock.lazy(),
+        reference="ref",
+        comparison="cmp",
+        alias="test",
+        method="test",
+        is_weighted_avg=False,
+        is_nonnegative=False,
+        attributed_by=attributed_by,
+        parameters={},
+    )
 
-    assert isinstance(comparison.score, Scorer)
-    assert comparison.score._comparison is comparison
+    assert result.attribution_labels == expected_labels
 
 
-def test_excluder_integration() -> None:
-    """ """
-    comparison = Comparison("ref", "cmp")
-
-    assert isinstance(comparison.exclude, ComparisonExcluder)
-    assert comparison.exclude._comparison is comparison
+# ============================================================================
+# TestFromExpr - Test factory method
+# ============================================================================
 
 
-@pytest.mark.parametrize("ref_col, cmp_col", [("frequency1", "frequency2"), ("freqs1", "freqs2")])
-def test_constructor(ref_col: str, cmp_col: str) -> None:
-    """ """
-    comparison = comp(ref_col, cmp_col)
+class TestFromExpr:
+    """Test the from_expr() factory method."""
 
-    assert isinstance(comparison, Comparison)
-    assert comparison._state.reference == ref_col
-    assert comparison._state.comparison == cmp_col
+    @pytest.mark.parametrize("is_lazy", [True, False])
+    def test_from_expr(self, valid_comparison, df_mock, is_lazy) -> None:
+        """Test successful construction from a valid ComparisonExpr."""
+        if is_lazy:
+            df_mock = df_mock.lazy()
+
+        result = Comparison.from_expr(valid_comparison, df_mock, token_col="word")
+
+        state = valid_comparison._state
+
+        assert result.reference == state.reference
+        assert result.comparison == state.comparison
+        assert result.alias == state.alias
+        assert result.method == state.method
+        assert result.is_weighted_avg is state.is_weighted_avg
+        assert result.is_nonnegative is state.is_nonnegative
+        assert result.attributed_by == state.attributed_by
+        assert result.parameters == state.parameters
+
+    @pytest.mark.parametrize(
+        "missing_field,error_msg",
+        [
+            ("score_plan", "Cannot resolve the plan of a comparison that has not been scored"),
+            ("alias", "Cannot construct a comparison result without an alias"),
+            ("method", "Missing comparison metadata"),
+            ("is_weighted_avg", "Missing comparison metadata"),
+            ("is_nonnegative", "Missing comparison metadata"),
+            ("attributed_by", "Missing comparison metadata"),
+        ],
+    )
+    def test_from_expr_validation_errors(
+        self, valid_comparison, df_mock, missing_field, error_msg
+    ) -> None:
+        """Test that ValueError is raised when required fields are missing."""
+        comparison = valid_comparison._update_state(**{missing_field: None})
+
+        with pytest.raises(ValueError, match=error_msg):
+            Comparison.from_expr(comparison, df_mock, token_col="word")
+
+
+# ============================================================================
+# TestLazyEvaluation - Test lazy loading and caching
+# ============================================================================
+
+
+class TestLazyEvaluation:
+    """Test lazy evaluation and caching behavior of the .df property."""
+
+    def test_df_returns_dataframe(self, valid_comparison, df_mock) -> None:
+        """Test that .df property returns a DataFrame, not LazyFrame."""
+        result = Comparison.from_expr(valid_comparison, df_mock, token_col="word")
+        df = result.df
+
+        assert isinstance(df, pl.DataFrame)
+        assert not isinstance(df, pl.LazyFrame)
+
+    def test_df_multiple_accesses_return_equivalent_data(self, valid_comparison, df_mock) -> None:
+        """Test that multiple .df accesses return equivalent DataFrames."""
+        result = Comparison.from_expr(valid_comparison, df_mock, token_col="word")
+
+        df1 = result.df
+        df2 = result.df
+        df3 = result.df
+
+        # All should contain the same data (though may be different objects)
+        assert_frame_equal(df1, df2)
+        assert_frame_equal(df2, df3)
+
+    def test_plan_execution_is_deferred(self, df_mock) -> None:
+        """Test that plan execution is deferred until .df is accessed."""
+        execution_count = {"count": 0}
+
+        def counting_plan(
+            df: pl.DataFrame | pl.LazyFrame, token_col: str
+        ) -> pl.DataFrame | pl.LazyFrame:
+            execution_count["count"] += 1
+            return df.with_columns((pl.col(FREQ_REF_COL) - pl.col(FREQ_CMP_COL)).alias("score"))
+
+        comparison = ComparisonExpr("ref", "cmp")._update_state(
+            alias="test",
+            method="test",
+            is_weighted_avg=False,
+            is_nonnegative=False,
+            attributed_by="frequency",
+            score_plan=counting_plan,
+            parameters={},
+        )
+
+        # Creating the result should execute the plan once upon initialization
+        result = Comparison.from_expr(comparison, df_mock, token_col="word")
+        assert execution_count["count"] == 1
+
+        # Accessing .df should collect, but not re-execute the plan
+        _ = result.df
+        assert execution_count["count"] == 1
+
+
+# ============================================================================
+# TestImmutability - Test frozen dataclass behavior
+# ============================================================================
+
+
+@pytest.mark.parametrize(
+    "field_name,new_value",
+    [
+        ("reference", "new_ref"),
+        ("comparison", "new_cmp"),
+        ("alias", "new_alias"),
+        ("method", "new_method"),
+        ("is_weighted_avg", True),
+        ("is_nonnegative", False),
+        ("attributed_by", "score_sign"),
+        ("parameters", {"new": "dict"}),
+        ("_lf", pl.LazyFrame()),
+    ],
+)
+def test_fields_cannot_be_reassigned(valid_comparison, df_mock, field_name, new_value) -> None:
+    """Test that frozen dataclass prevents field reassignment."""
+    result = Comparison.from_expr(valid_comparison, df_mock, token_col="word")
+
+    with pytest.raises(AttributeError):
+        setattr(result, field_name, new_value)
+
+
+# ============================================================================
+# TestParameterIndependence - Test parameter dict copying
+# ============================================================================
+
+
+class TestParameterIndependence:
+    def test_from_expr_parameters_are_copied(self, valid_comparison, df_mock) -> None:
+        """Test that parameters dict is copied, not shared."""
+        original_params = valid_comparison._state.parameters
+        result = Comparison.from_expr(valid_comparison, df_mock, token_col="word")
+
+        # Modify the original parameters
+        original_params["alpha"] = 2.0
+        original_params["new_key"] = "new_value"
+
+        # Comparison should have a copy, unaffected by the change
+        assert "new_key" not in result.parameters
+        assert result.parameters == {"alpha": 1.0}
+        assert result.parameters is not original_params
+
+    def test_parameters_are_not_shared_between_results(self, df_mock, valid_comparison) -> None:
+        """Test that multiple Comparisons don't share parameters dict."""
+        result1 = Comparison.from_expr(valid_comparison, df_mock, token_col="word")
+        result2 = Comparison.from_expr(valid_comparison, df_mock, token_col="word")
+
+        # Modify one result's parameters
+        result1.parameters["alpha"] = 2.0
+
+        # Other result should be unaffected
+        assert result2.parameters == {"alpha": 1.0}
+        assert result1.parameters is not result2.parameters
+
+
+# ============================================================================
+# TestDataFrameExecution - Test DataFrame plan execution
+# ============================================================================
+
+
+class TestDataFrameExecution:
+    """Test that plans are executed correctly and produce expected DataFrames."""
+
+    def test_simple_plan_execution(self, df_mock, simple_plan) -> None:
+        """Test that a simple plan adds the expected column."""
+        comparison = ComparisonExpr("ref", "cmp")._update_state(
+            alias="test",
+            method="simple",
+            is_weighted_avg=False,
+            is_nonnegative=False,
+            attributed_by="frequency",
+            score_plan=simple_plan,
+            parameters={},
+        )
+
+        result = Comparison.from_expr(comparison, df_mock, token_col="word")
+        result_df = result.df
+
+        assert "difference" in result_df.columns
+        assert result_df["difference"].to_list() == [80, 20, -55]
+
+    def test_complex_plan_execution(self, df_mock) -> None:
+        """Test that a complex plan with multiple columns works correctly."""
+
+        def complex_plan(
+            df: pl.DataFrame | pl.LazyFrame, token_col: str
+        ) -> pl.DataFrame | pl.LazyFrame:
+            diff_col = pl.col(FREQ_REF_COL) - pl.col(FREQ_CMP_COL)
+            return df.with_columns(
+                [
+                    diff_col.alias("comparison_score"),
+                    ((pl.col(FREQ_REF_COL) + pl.col(FREQ_CMP_COL)) / 2).alias("average"),
+                    diff_col.rank().alias("rank"),
+                ]
+            )
+
+        comparison = ComparisonExpr("ref", "cmp")._update_state(
+            alias="test",
+            method="complex",
+            is_weighted_avg=False,
+            is_nonnegative=False,
+            attributed_by="frequency",
+            score_plan=complex_plan,
+            parameters={},
+        )
+
+        result = Comparison.from_expr(comparison, df_mock, token_col="word")
+        result_df = result.df
+
+        assert "comparison_score" in result_df.columns
+        assert "average" in result_df.columns
+        assert "rank" in result_df.columns
+
+        assert result_df["comparison_score"].to_list() == [80, 20, -55]
+        assert result_df["average"].to_list() == [60.0, 40.0, 52.5]
+
+
+# ============================================================================
+# TestTokenColWiring - Test that token_col is passed through correctly to the plan
+# ============================================================================
+
+
+class TestTokenColWiring:
+    """Test that token_col is correctly forwarded to the plan."""
+
+    @pytest.mark.parametrize("token_col", ["word", "token", "term"])
+    def test_label_col_is_forwarded_to_plan(self, df_mock, token_col) -> None:
+        """Test that token_col is forwarded to the plan at execution time."""
+        received = {}
+
+        def capturing_plan(df: pl.DataFrame | pl.LazyFrame, lc: str) -> pl.DataFrame | pl.LazyFrame:
+            received["token_col"] = lc
+            return df
+
+        comparison = ComparisonExpr("ref", "cmp")._update_state(
+            alias="test",
+            method="test",
+            is_weighted_avg=False,
+            is_nonnegative=False,
+            attributed_by="frequency",
+            score_plan=capturing_plan,
+            parameters={},
+        )
+
+        Comparison.from_expr(comparison, df_mock.rename({"word": token_col}), token_col=token_col)
+
+        assert received["token_col"] == token_col
+
+
+# ============================================================================
+# TestNormalizationFields - Test the normalization attributes
+# ============================================================================
+
+
+class TestNormalizationFields:
+    """Test the `normalized`, `normalized_by`, and `normalization_constant` attributes."""
+
+    def test_unnormalized_defaults(self, df_mock) -> None:
+        """An unnormalized result reports no normalization and a `None` constant."""
+        result = Comparison(
+            _lf=df_mock.lazy(),
+            reference="ref",
+            comparison="cmp",
+            alias="test",
+            method="test",
+            is_weighted_avg=False,
+            is_nonnegative=False,
+            attributed_by="frequency",
+            parameters={},
+        )
+
+        assert result.normalized is False
+        assert result.normalized_by is None
+        assert result.normalization_constant is None
+
+    def test_normalized_fields_read_from_constant_column(self, df_mock) -> None:
+        """A normalized result reports its strategy and reads the constant from the frame."""
+        lf = df_mock.with_columns(pl.lit(4.0).alias(NORMALIZATION_CONSTANT_COL)).lazy()
+
+        result = Comparison(
+            _lf=lf,
+            reference="ref",
+            comparison="cmp",
+            alias="test",
+            method="test",
+            is_weighted_avg=False,
+            is_nonnegative=False,
+            attributed_by="frequency",
+            parameters={},
+            normalized_by="total_diff",
+        )
+
+        assert result.normalized is True
+        assert result.normalized_by == "total_diff"
+        assert result.normalization_constant == 4.0
+
+    def test_from_expr_threads_normalization(self, df_mock) -> None:
+        """`from_expr` carries the normalization strategy and computes the constant."""
+        comparison = comp("ref", "cmp").score.proportion().normalize("total_diff").alias("test")
+
+        result = Comparison.from_expr(comparison, df_mock, token_col="word")
+
+        assert result.normalized_by == "total_diff"
+        assert result.normalization_constant is not None

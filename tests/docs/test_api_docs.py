@@ -227,8 +227,8 @@ def test_summary_strips_cross_references() -> None:
     Checks that a mkdocstrings cross-reference is reduced to its text, since the bracket escaping
     that follows would otherwise mangle it
     """
-    assert summary(f"{structure.COMPARISON_MODULE}.ComparisonResult") == (
-        "The result of a `Comparison` when a plan is applied to corpus data."
+    assert summary(f"{structure.COMPARISON_MODULE}.Comparison") == (
+        "The scored result of a `ComparisonExpr` when its plan is applied to corpus data."
     )
 
 

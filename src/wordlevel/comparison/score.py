@@ -51,7 +51,7 @@ from wordlevel.lexicons.core.load import Lexicon
 
 
 if TYPE_CHECKING:
-    from wordlevel.comparison.comparison import Comparison
+    from wordlevel.comparison.comparison import ComparisonExpr
     from wordlevel.comparison.state import PlanStage
 
 
@@ -81,21 +81,21 @@ def _passthrough_clean_score_func(
     return scores1.alias(alias1), scores2.alias(alias2)
 
 
-class Scorer:
+class ComparisonScorer:
     """
     Namespace for scoring comparisons.
     """
 
-    def __init__(self, comparison: Comparison):
+    def __init__(self, expr: ComparisonExpr):
         """ """
-        self._comparison = comparison
+        self._expr = expr
 
     def _get_default_alias(self, method: str) -> str:
         """
         Builds a default alias for the comparison from the names of its corpora and the scoring
         method, e.g. `"reference:before_comparison:after_method:shannon_entropy"`.
         """
-        state = self._comparison._state
+        state = self._expr._state
 
         return f"reference:{state.reference}_comparison:{state.comparison}_method:{method}"
 
@@ -185,7 +185,7 @@ class Scorer:
 
         return plan
 
-    def _return_comparison(
+    def _return_expr(
         self,
         score_plan: PlanStage,
         method: str,
@@ -194,9 +194,9 @@ class Scorer:
         is_nonnegative: bool,
         attributed_by: ATTRIBUTION_TYPE,
         lexicon_join_plan: PlanStage | None = None,
-    ) -> Comparison:
+    ) -> ComparisonExpr:
         """
-        Returns a new `Comparison` scored by the given plan. If the comparison has no alias, it is
+        Returns a new `ComparisonExpr` scored by the given plan. If the comparison has no alias, it is
         given a default one built from the names of its corpora and the scoring method.
 
         Args:
@@ -220,14 +220,14 @@ class Scorer:
                 a lexicon
         """
         # TODO: `lexicon_join_plan` shadows the core function of the same name imported above, fix
-        state = self._comparison._state
+        state = self._expr._state
 
         if state.alias is None:
             alias = self._get_default_alias(method)
         else:
             alias = state.alias
 
-        return self._comparison._update_state(
+        return self._expr._update_state(
             alias=alias,
             method=method,
             parameters=parameters,
@@ -238,7 +238,7 @@ class Scorer:
             score_plan=score_plan,
         )
 
-    def frequency(self) -> Comparison:
+    def frequency(self) -> ComparisonExpr:
         r"""
         Calculates the frequency difference between the reference and comparison corpora.
 
@@ -262,11 +262,11 @@ class Scorer:
         See Also:
             | Score | Description |
             |-------|-------------|
-            | [`Comparison.score.proportion`][wordlevel.comparison.score.Scorer.proportion] | Scores corpora by normalized frequencies |
-            | [`Comparison.score.shannon_entropy`][wordlevel.comparison.score.Scorer.shannon_entropy] | Scores corpora by normalized frequencies weighted by surprisals |
+            | [`ComparisonExpr.score.proportion`][wordlevel.comparison.score.ComparisonScorer.proportion] | Scores corpora by normalized frequencies |
+            | [`ComparisonExpr.score.shannon_entropy`][wordlevel.comparison.score.ComparisonScorer.shannon_entropy] | Scores corpora by normalized frequencies weighted by surprisals |
 
         Returns:
-            A new `Comparison` with the corpora scored by frequency differences
+            A new `ComparisonExpr`with the corpora scored by frequency differences
         """
         plan = self._make_basic_score_plan(
             frequency_difference,
@@ -274,7 +274,7 @@ class Scorer:
             requires_normed_freqs=False,
         )
 
-        return self._return_comparison(
+        return self._return_expr(
             plan,
             method="frequency",
             parameters={},
@@ -283,7 +283,7 @@ class Scorer:
             attributed_by="frequency",
         )
 
-    def proportion(self) -> Comparison:
+    def proportion(self) -> ComparisonExpr:
         r"""
         Calculates the proportion difference between the reference and comparison corpora.
 
@@ -315,11 +315,11 @@ class Scorer:
         See Also:
             | Score | Description |
             |-------|-------------|
-            | [`Comparison.score.frequency`][wordlevel.comparison.score.Scorer.frequency] | Scores corpora by raw frequencies |
-            | [`Comparison.score.shannon_entropy`][wordlevel.comparison.score.Scorer.shannon_entropy] | Scores corpora by normalized frequencies weighted by surprisals |
+            | [`ComparisonExpr.score.frequency`][wordlevel.comparison.score.ComparisonScorer.frequency] | Scores corpora by raw frequencies |
+            | [`ComparisonExpr.score.shannon_entropy`][wordlevel.comparison.score.ComparisonScorer.shannon_entropy] | Scores corpora by normalized frequencies weighted by surprisals |
 
         Returns:
-            A new `Comparison` with the corpora scored by proportion differences
+            A new `ComparisonExpr`with the corpora scored by proportion differences
         """
         plan = self._make_weighted_avg_score_plan(
             score_func=_fixed_dual_score_func(pl.lit(1), pl.lit(1)),
@@ -329,7 +329,7 @@ class Scorer:
             requires_normed_freqs=True,
         )
 
-        return self._return_comparison(
+        return self._return_expr(
             plan,
             method="proportion",
             parameters={"reference_score": 0},
@@ -347,7 +347,7 @@ class Scorer:
         lexicon_score_col: str | None = None,
         reference_score: float | Literal["mean", "center"] | pl.Expr = 0,
         scored_in_one_lexicon: float | ScoredInOneLexicon | pl.Expr = "borrow",
-    ) -> Comparison:
+    ) -> ComparisonExpr:
         r"""
         Calculates the difference in lexicon-weighted averages between the reference and comparison
         corpora.
@@ -423,7 +423,7 @@ class Scorer:
                 always dropped
 
         Returns:
-            A new `Comparison` scored by the difference in lexicon-weighted averages
+            A new `ComparisonExpr`scored by the difference in lexicon-weighted averages
 
         Raises:
             ValueError:
@@ -497,7 +497,7 @@ class Scorer:
                 drop_null_scores=True,
             )
 
-        return self._return_comparison(
+        return self._return_expr(
             score_plan,
             method="lexicon",
             parameters={
@@ -515,7 +515,7 @@ class Scorer:
         alpha: float = 1,
         base: float = 2,
         reference_score: float | Literal["mean"] | pl.Expr = 0,
-    ) -> Comparison:
+    ) -> ComparisonExpr:
         r"""
         Calculates the difference in Tsallis entropy between the reference and comparison corpora.
 
@@ -550,7 +550,7 @@ class Scorer:
         See Also:
             | Score | Description |
             |-------|-------------|
-            | [`Comparison.score.shannon_entropy`][wordlevel.comparison.score.Scorer.shannon_entropy] | Scores corpora in the special case when $\alpha=1$ |
+            | [`ComparisonExpr.score.shannon_entropy`][wordlevel.comparison.score.ComparisonScorer.shannon_entropy] | Scores corpora in the special case when $\alpha=1$ |
 
         Args:
             alpha:
@@ -565,7 +565,7 @@ class Scorer:
                 If `"mean"`, uses the Tsallis entropy of the reference corpus as the reference score
 
         Returns:
-            A new `Comparison` scored by the difference in Tsallis entropies
+            A new `ComparisonExpr`scored by the difference in Tsallis entropies
         """
         plan = self._make_weighted_avg_score_plan(
             score_func=partial(
@@ -577,7 +577,7 @@ class Scorer:
             requires_normed_freqs=True,
         )
 
-        return self._return_comparison(
+        return self._return_expr(
             plan,
             method="tsallis_entropy",
             parameters={"alpha": alpha, "base": base, "reference_score": reference_score},
@@ -588,7 +588,7 @@ class Scorer:
 
     def shannon_entropy(
         self, base: float = 2, reference_score: float | Literal["mean"] | pl.Expr = 0
-    ) -> Comparison:
+    ) -> ComparisonExpr:
         r"""
         Calculates the difference in Shannon entropy between the reference and comparison corpora.
 
@@ -624,7 +624,7 @@ class Scorer:
         See Also:
             | Score | Description |
             |-------|-------------|
-            | [`Comparison.score.tsallis_entropy`][wordlevel.comparison.score.Scorer.tsallis_entropy] | Scores corpora using generalized entropy |
+            | [`ComparisonExpr.score.tsallis_entropy`][wordlevel.comparison.score.ComparisonScorer.tsallis_entropy] | Scores corpora using generalized entropy |
 
         Args:
             base:
@@ -634,11 +634,11 @@ class Scorer:
                 `"mean"`, uses the Shannon entropy of the reference corpus as the reference score
 
         Returns:
-            A new `Comparison` scored by the difference in Shannon entropies
+            A new `ComparisonExpr`scored by the difference in Shannon entropies
         """
         return self.tsallis_entropy(alpha=1, base=base, reference_score=reference_score)
 
-    def kullback_leibler_divergence(self, base: float = 2) -> Comparison:
+    def kullback_leibler_divergence(self, base: float = 2) -> ComparisonExpr:
         r"""
         Calculates the Kullback-Leibler divergence (KLD) between the reference and comparison corpora.
 
@@ -676,22 +676,22 @@ class Scorer:
         See Also:
             | Score | Description |
             |-------|-------------|
-            | [`Comparison.score.jensen_shannon_divergence`][wordlevel.comparison.score.Scorer.jensen_shannon_divergence] | Scores corpora using a bounded, symmetric, entropy-based divergence |
+            | [`ComparisonExpr.score.jensen_shannon_divergence`][wordlevel.comparison.score.ComparisonScorer.jensen_shannon_divergence] | Scores corpora using a bounded, symmetric, entropy-based divergence |
 
         Args:
             base:
                 Base of the logarithms used to calculate the KLD
 
         Returns:
-            A new `Comparison` scored by the Kullback-Leibler divergence
+            A new `ComparisonExpr`scored by the Kullback-Leibler divergence
 
         Raises:
             ValueError:
                 If the comparison corpus contains any token absent from the reference corpus, which
                 causes the KLD to be infinite. Use a symmetric measure like the
-                [Jensen-Shannon divergence][wordlevel.comparison.score.Scorer.jensen_shannon_divergence],
+                [Jensen-Shannon divergence][wordlevel.comparison.score.ComparisonScorer.jensen_shannon_divergence],
                 or drop those tokens with
-                [`Comparison.exclude.unshared_tokens`][wordlevel.comparison.exclude.ComparisonExcluder.unshared_tokens]
+                [`ComparisonExpr.exclude.unshared_tokens`][wordlevel.comparison.exclude.ComparisonExcluder.unshared_tokens]
         """
         # The reference score does not affect token contributions for the KLD.
         plan = self._make_weighted_avg_score_plan(
@@ -705,8 +705,8 @@ class Scorer:
             share_component_freqs_by="comparison",
         )
 
-        ref = self._comparison._state.reference
-        cmp = self._comparison._state.comparison
+        ref = self._expr._state.reference
+        cmp = self._expr._state.comparison
 
         def validated_plan(
             df: pl.DataFrame | pl.LazyFrame, token_col: str
@@ -729,7 +729,7 @@ class Scorer:
                 )
             return plan(df, token_col)
 
-        return self._return_comparison(
+        return self._return_expr(
             validated_plan,
             method="kullback_leibler_divergence",
             parameters={"base": base},
@@ -738,12 +738,12 @@ class Scorer:
             attributed_by="score_sign",
         )
 
-    def kld(self, base: float = 2) -> Comparison:
+    def kld(self, base: float = 2) -> ComparisonExpr:
         r"""
         Calculates the Kullback-Leibler divergence (KLD) between the reference and comparison corpora.
 
         Alias for
-        [`kullback_leibler_divergence`][wordlevel.comparison.score.Scorer.kullback_leibler_divergence];
+        [`kullback_leibler_divergence`][wordlevel.comparison.score.ComparisonScorer.kullback_leibler_divergence];
         see that method for more details.
 
         Args:
@@ -751,7 +751,7 @@ class Scorer:
                 Base of the logarithms used to calculate the KLD
 
         Returns:
-            A new `Comparison` scored by the Kullback-Leibler divergence
+            A new `ComparisonExpr`scored by the Kullback-Leibler divergence
         """
         return self.kullback_leibler_divergence(base=base)
 
@@ -762,7 +762,7 @@ class Scorer:
         weight_ref: float = 0.5,
         weight_cmp: float = 0.5,
         reference_score: float | Literal["mean"] | pl.Expr = 0,
-    ) -> Comparison:
+    ) -> ComparisonExpr:
         r"""
         Calculates the Jensen-Shannon divergence (JSD) between the reference and comparison corpora.
 
@@ -774,7 +774,7 @@ class Scorer:
             ```
 
         The JSD is a symmetric, bounded measure of how two corpora differ. It averages the
-        [Kullback-Leibler divergence][wordlevel.comparison.score.Scorer.kullback_leibler_divergence]
+        [Kullback-Leibler divergence][wordlevel.comparison.score.ComparisonScorer.kullback_leibler_divergence]
         of the reference corpus $R$ and the comparison corpus $C$ against a synthetic mixture corpus
         $M$ representing the combination of both. When $\alpha = 1$:
 
@@ -807,7 +807,7 @@ class Scorer:
         See Also:
             | Score | Description |
             |-------|-------------|
-            | [`Comparison.score.kullback_leibler_divergence`][wordlevel.comparison.score.Scorer.kullback_leibler_divergence] | Scores corpora using an asymmetric entropy-based divergence |
+            | [`ComparisonExpr.score.kullback_leibler_divergence`][wordlevel.comparison.score.ComparisonScorer.kullback_leibler_divergence] | Scores corpora using an asymmetric entropy-based divergence |
 
         Args:
             alpha:
@@ -827,7 +827,7 @@ class Scorer:
                 reference score
 
         Returns:
-            A new `Comparison` scored by the Jensen-Shannon divergence
+            A new `ComparisonExpr`scored by the Jensen-Shannon divergence
         """
         plan = self._make_weighted_avg_score_plan(
             score_func=partial(
@@ -844,7 +844,7 @@ class Scorer:
             requires_normed_freqs=True,
         )
 
-        return self._return_comparison(
+        return self._return_expr(
             plan,
             method="jensen_shannon_divergence",
             parameters={
@@ -866,12 +866,12 @@ class Scorer:
         weight_ref: float = 0.5,
         weight_cmp: float = 0.5,
         reference_score: float | Literal["mean"] | pl.Expr = 0,
-    ) -> Comparison:
+    ) -> ComparisonExpr:
         r"""
         Calculates the Jensen-Shannon divergence (JSD) between the reference and comparison corpora.
 
         Alias for
-        [`jensen_shannon_divergence`][wordlevel.comparison.score.Scorer.jensen_shannon_divergence];
+        [`jensen_shannon_divergence`][wordlevel.comparison.score.ComparisonScorer.jensen_shannon_divergence];
         see that method for more details.
 
         Args:
@@ -890,7 +890,7 @@ class Scorer:
                 Baseline against which per-token contributions are interpreted. Defaults to 0
 
         Returns:
-            A new `Comparison` scored by the Jensen-Shannon divergence
+            A new `ComparisonExpr`scored by the Jensen-Shannon divergence
         """
         return self.jensen_shannon_divergence(
             alpha=alpha,
@@ -900,7 +900,7 @@ class Scorer:
             reference_score=reference_score,
         )
 
-    def rank_divergence(self, alpha: float = 1.0) -> Comparison:
+    def rank_divergence(self, alpha: float = 1.0) -> ComparisonExpr:
         r"""
         Calculates the rank-turbulence divergence between the reference and comparison corpora.
 
@@ -947,7 +947,7 @@ class Scorer:
                 smaller values place more weight on rare tokens
 
         Returns:
-            A new `Comparison` scored by the rank-turbulence divergence
+            A new `ComparisonExpr`scored by the rank-turbulence divergence
         """
         score_func = partial(rank_divergence, alpha=alpha)
         plan = self._make_basic_score_plan(
@@ -956,7 +956,7 @@ class Scorer:
             requires_normed_freqs=False,
         )
 
-        return self._return_comparison(
+        return self._return_expr(
             plan,
             method="rank_divergence",
             parameters={"alpha": alpha},

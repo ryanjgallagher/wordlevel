@@ -4,8 +4,8 @@ import polars as pl
 import pytest
 from polars.testing import assert_series_equal
 
-from wordlevel.comparison.comparison import Comparison, comp
-from wordlevel.comparison.score import Scorer
+from wordlevel.comparison.comparison import ComparisonExpr, comp
+from wordlevel.comparison.score import ComparisonScorer
 from wordlevel.constants import NORMALIZATION_CONSTANT_COL, SCORE_COL
 
 
@@ -24,7 +24,7 @@ def df_equal() -> pl.DataFrame:
 class TestNormalizeMethod:
     def test_default_normalized_by_is_none(self) -> None:
         """An unnormalized comparison has no `_normalized_by`."""
-        assert Comparison("ref", "cmp")._state.normalized_by is None
+        assert ComparisonExpr("ref", "cmp")._state.normalized_by is None
 
     def test_normalizing_before_scoring_is_allowed(self) -> None:
         """Normalization has its own plan, so it does not need a score plan to exist yet."""
@@ -123,7 +123,10 @@ class TestNormalizedPlan:
         ],
     )
     def test_zero_divisor_raises_when_planned(
-        self, df_equal: pl.DataFrame, score_func: Callable[[Scorer], Comparison], by: str
+        self,
+        df_equal: pl.DataFrame,
+        score_func: Callable[[ComparisonScorer], ComparisonExpr],
+        by: str,
     ) -> None:
         """A data-dependent zero divisor is caught when the plan runs (mirrors KLD validation)."""
         normalized = score_func(comp("ref", "cmp").score).normalize(by)  # type: ignore[arg-type]

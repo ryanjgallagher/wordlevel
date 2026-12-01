@@ -4,7 +4,7 @@ from polars.testing import assert_frame_equal
 
 from wordlevel.comparison.comparison import comp
 from wordlevel.comparison.core.exclude import freq_rank_col
-from wordlevel.comparison.state import ComparisonState
+from wordlevel.comparison.state import ComparisonExprState
 from wordlevel.constants import (
     FREQ_CMP_COL,
     FREQ_REF_COL,
@@ -16,7 +16,7 @@ from wordlevel.constants import (
 class TestComposePlans:
     def test_wrapping_plan_is_applied_to_the_base_plans_output(self) -> None:
         """Composing runs the base plan first and feeds its output to the wrapping plan."""
-        composed = ComparisonState.compose_plans(
+        composed = ComparisonExprState.compose_plans(
             lambda df, token_col: df.with_columns(pl.lit(1).alias("first")),
             lambda df, token_col: df.with_columns(pl.col("first").alias("second")),
         )
@@ -33,7 +33,7 @@ class TestComposePlans:
         def plan(df: pl.DataFrame, token_col: str) -> pl.DataFrame:
             return df
 
-        assert ComparisonState.compose_plans(None, plan) is plan
+        assert ComparisonExprState.compose_plans(None, plan) is plan
 
 
 class TestResolve:
@@ -58,7 +58,7 @@ class TestResolve:
 
             return plan
 
-        state = ComparisonState(
+        state = ComparisonExprState(
             reference="ref",
             comparison="cmp",
             lexicon_join_plan=record("lexicon_join"),
@@ -97,7 +97,7 @@ class TestResolve:
 
             return plan
 
-        state = ComparisonState(
+        state = ComparisonExprState(
             reference="ref",
             comparison="cmp",
             exclusions={

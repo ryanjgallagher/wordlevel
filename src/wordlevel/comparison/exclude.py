@@ -23,7 +23,7 @@ from wordlevel.constants import (
 
 
 if TYPE_CHECKING:
-    from wordlevel.comparison.comparison import Comparison
+    from wordlevel.comparison.comparison import ComparisonExpr
 
 
 ExclusionRangeKind: TypeAlias = Literal["lexicon_score", "frequency", "proportion", "rank"]
@@ -34,11 +34,11 @@ class ComparisonExcluder:
     Namespace for excluding tokens from comparisons.
     """
 
-    def __init__(self, comparison: Comparison):
+    def __init__(self, expr: ComparisonExpr):
         """ """
-        self._comparison = comparison
+        self._expr = expr
 
-    def tokens(self, tokens: Collection[str]) -> Comparison:
+    def tokens(self, tokens: Collection[str]) -> ComparisonExpr:
         """
         Removes the given tokens from the reference and comparison corpora.
 
@@ -64,21 +64,21 @@ class ComparisonExcluder:
                 The tokens to remove from both corpora
 
         Returns:
-            A new `Comparison` whose vocabulary excludes the given tokens
+            A new `ComparisonExpr`whose vocabulary excludes the given tokens
         """
-        state = self._comparison._state
+        state = self._expr._state
 
         def plan(df: pl.DataFrame | pl.LazyFrame, token_col: str) -> pl.DataFrame | pl.LazyFrame:
             return exclude_tokens(df, token_col, tokens)
 
         excluded_tokens = state.exclusions.get("tokens", set()) | set(tokens)
 
-        return self._comparison._update_state(
+        return self._expr._update_state(
             exclusion_plan=state.compose_plans(state.exclusion_plan, plan),
             exclusions={**state.exclusions, "tokens": excluded_tokens},
         )
 
-    def unshared_tokens(self) -> Comparison:
+    def unshared_tokens(self) -> ComparisonExpr:
         """
         Removes the tokens that do not appear in both of the corpora being compared.
 
@@ -99,9 +99,9 @@ class ComparisonExcluder:
             measure that can handle these absences, rather than excluding them entirely.
 
         Returns:
-            A new `Comparison` whose vocabulary is the one the two corpora share
+            A new `ComparisonExpr`whose vocabulary is the one the two corpora share
         """
-        state = self._comparison._state
+        state = self._expr._state
 
         def plan(df: pl.DataFrame | pl.LazyFrame, token_col: str) -> pl.DataFrame | pl.LazyFrame:
             # A token that a corpus does not use has a frequency of zero in it, not a missing one
@@ -113,7 +113,7 @@ class ComparisonExcluder:
                 corpus="either",
             )
 
-        return self._comparison._update_state(
+        return self._expr._update_state(
             exclusion_plan=state.compose_plans(state.exclusion_plan, plan),
             exclusions={**state.exclusions, "unshared_tokens": True},
         )
@@ -125,7 +125,7 @@ class ComparisonExcluder:
         between: tuple[float, float] | None = None,
         inclusive: bool = True,
         corpus: ExcludeCorpus = "both",
-    ) -> Comparison:
+    ) -> ComparisonExpr:
         """
         Removes tokens whose frequency falls in the given range from the reference and comparison
         corpora.
@@ -168,7 +168,7 @@ class ComparisonExcluder:
                 holds in either one
 
         Returns:
-            A new `Comparison` whose vocabulary excludes tokens with frequencies in the given range
+            A new `ComparisonExpr`whose vocabulary excludes tokens with frequencies in the given range
 
         Raises:
             ValueError:
@@ -195,7 +195,7 @@ class ComparisonExcluder:
         between: tuple[float, float] | None = None,
         inclusive: bool = True,
         corpus: ExcludeCorpus = "both",
-    ) -> Comparison:
+    ) -> ComparisonExpr:
         """
         Removes tokens whose proportion of a corpus falls in the given range from the reference and
         comparison corpora.
@@ -240,7 +240,7 @@ class ComparisonExcluder:
                 holds in either one
 
         Returns:
-            A new `Comparison` whose vocabulary excludes tokens with proportions in the given range
+            A new `ComparisonExpr`whose vocabulary excludes tokens with proportions in the given range
 
         Raises:
             ValueError:
@@ -282,7 +282,7 @@ class ComparisonExcluder:
         inclusive: bool = True,
         corpus: ExcludeCorpus = "both",
         tie_method: RankTies = "average",
-    ) -> Comparison:
+    ) -> ComparisonExpr:
         """
         Removes tokens whose frequency rank falls in the given range from the reference and
         comparison corpora.
@@ -337,7 +337,7 @@ class ComparisonExcluder:
                 How tokens of equal frequency are ranked
 
         Returns:
-            A new `Comparison` whose vocabulary excludes tokens with ranks in the given range
+            A new `ComparisonExpr`whose vocabulary excludes tokens with ranks in the given range
 
         Raises:
             ValueError:
@@ -385,7 +385,7 @@ class ComparisonExcluder:
         between: tuple[float, float] | None = None,
         inclusive: bool = True,
         corpus: ExcludeCorpus = "both",
-    ) -> Comparison:
+    ) -> ComparisonExpr:
         """
         Removes tokens whose lexicon score falls in the given range from the reference and
         comparison corpora.
@@ -425,7 +425,7 @@ class ComparisonExcluder:
                 specifications are equivalent when a single lexicon scores both corpora
 
         Returns:
-            A new `Comparison` whose vocabulary excludes tokens scoring in the given range
+            A new `ComparisonExpr`whose vocabulary excludes tokens scoring in the given range
 
         Raises:
             ValueError:
@@ -441,7 +441,7 @@ class ComparisonExcluder:
                 because an imputed score is a modeling choice rather than what a lexicon says about
                 a token.
         """
-        self._comparison._state.validate_lexicon_score_exclusion()
+        self._expr._state.validate_lexicon_score_exclusion()
 
         return self._exclude_by_range(
             kind="lexicon_score",
@@ -465,7 +465,7 @@ class ComparisonExcluder:
         inclusive: bool,
         corpus: ExcludeCorpus,
         exclusion_params: Mapping[str, Any] | None = None,
-    ) -> Comparison:
+    ) -> ComparisonExpr:
         """
         Adds a plan excluding tokens whose values in the given columns fall in the given range.
 
@@ -486,7 +486,7 @@ class ComparisonExcluder:
             corpus=corpus,
             one_sided_bound_names=one_sided_bound_names,
         )
-        state = self._comparison._state
+        state = self._expr._state
 
         def plan(df: pl.DataFrame | pl.LazyFrame, token_col: str) -> pl.DataFrame | pl.LazyFrame:
             return exclude_by_range(
@@ -518,7 +518,7 @@ class ComparisonExcluder:
         }
         conditions = [*state.exclusions.get(kind, []), condition]
 
-        return self._comparison._update_state(
+        return self._expr._update_state(
             exclusion_plan=state.compose_plans(state.exclusion_plan, plan),
             exclusions={**state.exclusions, kind: conditions},
         )

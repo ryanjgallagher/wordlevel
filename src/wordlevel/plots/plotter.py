@@ -8,7 +8,7 @@ import altair as alt
 import polars as pl
 from polars import col
 
-from wordlevel.comparison.comparison import ComparisonResult
+from wordlevel.comparison.comparison import Comparison
 from wordlevel.comparison.core.score.attribution import ATTRIBUTION_LABELS
 from wordlevel.configs import (
     BarColorConfig,
@@ -80,7 +80,7 @@ class Plotter:
     not do unnecessary recomputation.
     """
 
-    def __init__(self, comparisons: Mapping[str, ComparisonResult], token_col: str):
+    def __init__(self, comparisons: Mapping[str, Comparison], token_col: str):
         self._comparisons = comparisons
         self._token_col = token_col
         self._plot_dfs: dict[PlotCacheKey, PlotCachedDataFrame] = {}
@@ -136,7 +136,7 @@ class Plotter:
             comparison:
                 The alias of a comparison in the catalog. See
                 [`Catalog.with_comparisons`][wordlevel.catalog.catalog.Catalog.with_comparisons]
-                and [`Comparison.alias`][wordlevel.comparison.comparison.Comparison.alias]
+                and [`ComparisonExpr.alias`][wordlevel.comparison.comparison.ComparisonExpr.alias]
             max_rank:
                 The maximum number of top-contributing tokens to display
             vertical:
@@ -305,7 +305,7 @@ class Plotter:
             comparison:
                 The alias of a comparison in the catalog. See
                 [`Catalog.with_comparisons`][wordlevel.catalog.catalog.Catalog.with_comparisons]
-                and [`Comparison.alias`][wordlevel.comparison.comparison.Comparison.alias]
+                and [`ComparisonExpr.alias`][wordlevel.comparison.comparison.ComparisonExpr.alias]
             max_rank:
                 The maximum number of top-contributing tokens to display
             vertical:
@@ -414,7 +414,7 @@ class Plotter:
 
     def _get_plot_df(
         self,
-        comparison: ComparisonResult,
+        comparison: Comparison,
         plot_type: PlotType,
         max_rank: int | None = 50,
         split_nonnegative_by_corpus: bool = True,

@@ -18,7 +18,7 @@ from wordlevel.catalog.constructors import (
     from_polars,
     from_wl_dataset,
 )
-from wordlevel.comparison.comparison import Comparison, ComparisonResult
+from wordlevel.comparison.comparison import Comparison, ComparisonExpr
 from wordlevel.datasets.dataset import Dataset
 from wordlevel.frames import is_dataframe
 from wordlevel.plots.plotter import Plotter
@@ -315,7 +315,7 @@ class Catalog:
         return cls(data=init_data)
 
     @property
-    def comparisons(self) -> Mapping[str, ComparisonResult]:
+    def comparisons(self) -> Mapping[str, Comparison]:
         """
         Comparisons made between corpora in the catalog, keyed by each comparison's alias.
         """
@@ -335,7 +335,7 @@ class Catalog:
         """
         return Plotter(self.comparisons, self._token_col)
 
-    def with_comparisons(self, *comparisons: Comparison) -> Catalog:
+    def with_comparisons(self, *exprs: ComparisonExpr) -> Catalog:
         """
         Returns a new catalog with comparisons added to it.
 
@@ -349,16 +349,16 @@ class Catalog:
             ```
 
         Args:
-            comparisons: The comparisons to add to the catalog
+            exprs: The comparisons to add to the catalog
 
         Returns:
             The catalog with the comparisons added to it
         """
         catalog = self.__class__(self)
 
-        for comparison in comparisons:
-            result = ComparisonResult.from_comparison(
-                comparison,
+        for expr in exprs:
+            result = Comparison.from_expr(
+                expr,
                 self._df,
                 token_col=self._token_col,
             )

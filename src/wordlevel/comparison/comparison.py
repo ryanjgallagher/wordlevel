@@ -10,12 +10,12 @@ from wordlevel.comparison.core.normalization import NormalizeBy
 from wordlevel.comparison.core.score.attribution import ATTRIBUTION_LABELS, ATTRIBUTION_TYPE
 from wordlevel.comparison.exclude import ComparisonExcluder
 from wordlevel.comparison.normalization import make_normalized_plan
-from wordlevel.comparison.score import Scorer
-from wordlevel.comparison.state import ComparisonState
+from wordlevel.comparison.score import ComparisonScorer
+from wordlevel.comparison.state import ComparisonExprState
 from wordlevel.constants import NORMALIZATION_CONSTANT_COL
 
 
-class Comparison:
+class ComparisonExpr:
     """
     A comparison between two corpora: a reference corpus and a comparison corpus.
 
@@ -27,30 +27,30 @@ class Comparison:
     """
 
     def __init__(self, reference: str, comparison: str):
-        self._state = ComparisonState(reference=reference, comparison=comparison)
+        self._state = ComparisonExprState(reference=reference, comparison=comparison)
 
-    def _update_state(self, **changes: Any) -> Comparison:
+    def _update_state(self, **changes: Any) -> ComparisonExpr:
         """
-        Returns a new `Comparison` with the given state fields replaced.
+        Returns a new `ComparisonExpr` with the given state fields replaced.
 
         Args:
             changes:
-                The [`ComparisonState`][wordlevel.comparison.state.ComparisonState] fields
+                The [`ComparisonExprState`][wordlevel.comparison.state.ComparisonExprState] fields
                 to replace, and the values to replace them with
         """
-        comparison = self.__class__(self._state.reference, self._state.comparison)
-        comparison._state = replace(self._state, **changes)
+        expr = self.__class__(self._state.reference, self._state.comparison)
+        expr._state = replace(self._state, **changes)
 
-        return comparison
+        return expr
 
     @cached_property
-    def score(self) -> Scorer:
+    def score(self) -> ComparisonScorer:
         """
         Namespace for scoring comparisons between the reference and comparison corpora.
 
         See the [available scoring methods](score/index.md).
         """
-        return Scorer(self)
+        return ComparisonScorer(self)
 
     @cached_property
     def exclude(self) -> ComparisonExcluder:
@@ -61,9 +61,9 @@ class Comparison:
         """
         return ComparisonExcluder(self)
 
-    def alias(self, name: str) -> Comparison:
+    def alias(self, name: str) -> ComparisonExpr:
         """
-        Returns a new `Comparison` with the given alias, an internal name for it.
+        Returns a new `ComparisonExpr` with the given alias, an internal name for it.
 
         Example:
             ```python
@@ -74,13 +74,13 @@ class Comparison:
             name: The name to give to the comparison
 
         Returns:
-            A new `Comparison` with the given alias
+            A new `ComparisonExpr` with the given alias
         """
         return self._update_state(alias=name)
 
-    def normalize(self, by: NormalizeBy, check_nonzero: bool = True) -> Comparison:
+    def normalize(self, by: NormalizeBy, check_nonzero: bool = True) -> ComparisonExpr:
         r"""
-        Returns a new `Comparison` whose token contributions are normalized onto a common scale.
+        Returns a new `ComparisonExpr` whose token contributions are normalized onto a common scale.
 
         Example:
             ```python
@@ -114,7 +114,7 @@ class Comparison:
                 normalization constant is zero
 
         Returns:
-            A new `Comparison` with normalized token contributions
+            A new `ComparisonExpr` with normalized token contributions
 
         Raises:
             ValueError:
@@ -143,12 +143,12 @@ class Comparison:
         )
 
 
-def comp(reference: str, comparison: str) -> Comparison:
+def comp(reference: str, comparison: str) -> ComparisonExpr:
     """
     Convenience constructor for a
-    [`Comparison`][wordlevel.comparison.comparison.Comparison].
+    [`ComparisonExpr`][wordlevel.comparison.comparison.ComparisonExpr].
 
-    Equivalent to `Comparison(reference=reference, comparison=comparison)`.
+    Equivalent to `ComparisonExpr(reference=reference, comparison=comparison)`.
 
     Example:
         ```python
@@ -162,16 +162,16 @@ def comp(reference: str, comparison: str) -> Comparison:
             Name of the comparison corpus
 
     Returns:
-        A new `Comparison` between the reference and comparison corpora
+        A new `ComparisonExpr` between the reference and comparison corpora
     """
-    return Comparison(reference=reference, comparison=comparison)
+    return ComparisonExpr(reference=reference, comparison=comparison)
 
 
 @dataclass(frozen=True)
-class ComparisonResult:
+class Comparison:
     """
-    The result of a [`Comparison`][wordlevel.comparison.comparison.Comparison] when a plan is
-    applied to corpus data.
+    The scored result of a [`ComparisonExpr`][wordlevel.comparison.comparison.ComparisonExpr] when
+    its plan is applied to corpus data.
 
     Attributes:
         df:
@@ -265,33 +265,33 @@ class ComparisonResult:
         return df
 
     @classmethod
-    def from_comparison(
+    def from_expr(
         cls,
-        comparison: Comparison,
+        expr: ComparisonExpr,
         df: pl.DataFrame | pl.LazyFrame,
         token_col: str,
     ) -> Self:
         """
-        Creates a `ComparisonResult` from a `Comparison` by applying the comparison's plan to the
+        Creates a `Comparison` from a `ComparisonExpr` by applying the expression's plan to the
         corpus data in a catalog.
 
         Args:
-            comparison:
-                The comparison to score
+            expr:
+                The comparison expression to score
             df:
                 The dataframe representing the corpus data to score
             token_col:
                 Name of the column indicating tokens in `df`
 
         Returns:
-            A new `ComparisonResult` with the scored data
+            A new `Comparison` with the scored data
 
         Raises:
             ValueError: If the comparison has no scoring plan.
             ValueError: If the comparison has no alias.
             ValueError: If any of the comparison's scoring metadata is missing.
         """
-        state = comparison._state
+        state = expr._state
         resolved_plan = state.resolve()
 
         if state.alias is None:

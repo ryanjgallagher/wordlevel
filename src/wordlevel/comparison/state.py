@@ -18,7 +18,7 @@ from wordlevel.comparison.core.state import (
 class PlanStage(Protocol):
     """
     A plan for a single stage of the pipeline that a
-    [`Comparison`][wordlevel.comparison.comparison.Comparison] executes.
+    [`ComparisonExpr`][wordlevel.comparison.comparison.ComparisonExpr] executes.
 
     A plan takes corpus data and transforms it, so that plans can be applied one after another to
     build up the full comparison.
@@ -32,13 +32,13 @@ class PlanStage(Protocol):
 
 
 @dataclass(frozen=True)
-class ComparisonState:
+class ComparisonExprState:
     """
-    The state of a [`Comparison`][wordlevel.comparison.comparison.Comparison], indicating the
-    corpora it compares, the metadata describing how they are scored, and the plans that transform
-    and score them.
+    The state of a [`ComparisonExpr`][wordlevel.comparison.comparison.ComparisonExpr], indicating
+    the corpora it compares, the metadata describing how they are scored, and the plans that
+    transform and score them.
 
-    A `Comparison` is immutable, so each of its operations returns a new state rather than
+    A `ComparisonExpr` is immutable, so each of its operations returns a new state rather than
     modifying the existing one. Each operation writes to the plan it belongs to, so the order in
     which the user calls operations does not affect the order they execute in.
 
