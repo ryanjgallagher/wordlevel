@@ -17,7 +17,7 @@ from wordlevel.utils import normalize_freqs
 
 if TYPE_CHECKING:
     from wordlevel.catalog.catalog import Catalog
-    from wordlevel.comparison.comparison import ComparisonResult
+    from wordlevel.comparison.comparison import Comparison
 
 
 @dataclass
@@ -43,7 +43,7 @@ class CatalogData:
     token_col: str
     freq_cols: Collection[str]
     normalization_suffix: str
-    comparisons: dict[str, ComparisonResult]
+    comparisons: dict[str, Comparison]
 
 
 ListOfFreqs: TypeAlias = Sequence[Mapping[str, float]]
