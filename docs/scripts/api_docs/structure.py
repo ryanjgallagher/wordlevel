@@ -20,9 +20,10 @@ from .tree import (
 
 CATALOG = "wordlevel.catalog.catalog.Catalog"
 PLOTTER = "wordlevel.plots.plotter.Plotter"
+COMPARISON_EXPR = "wordlevel.comparison.comparison.ComparisonExpr"
 COMPARISON = "wordlevel.comparison.comparison.Comparison"
 COMPARISON_MODULE = "wordlevel.comparison.comparison"
-SCORER = "wordlevel.comparison.score.Scorer"
+SCORER = "wordlevel.comparison.score.ComparisonScorer"
 EXCLUDER = "wordlevel.comparison.exclude.ComparisonExcluder"
 LEXICONS = "wordlevel.lexicons.lexicon.LexiconLoader"
 LEXICON = "wordlevel.lexicons.core.load.Lexicon"
@@ -60,25 +61,25 @@ API: tuple[Section, ...] = (
     ),
     Section(
         "Comparison",
-        index=Overview(COMPARISON),
+        index=Overview(COMPARISON_EXPR),
         children=(
             page(f"{COMPARISON_MODULE}.comp", title="wordlevel.comp", nav_label="Construct"),
             Section(
                 "Manipulate",
                 index=SUMMARY_TABLE,
-                children=(methods(COMPARISON, title="Comparison.{name}"),),
+                children=(methods(COMPARISON_EXPR, title="ComparisonExpr.{name}"),),
             ),
             Section(
                 "Score",
                 index=SUMMARY_TABLE,
-                children=(methods(SCORER, title="Comparison.score.{name}"),),
+                children=(methods(SCORER, title="ComparisonExpr.score.{name}"),),
             ),
             Section(
                 "Exclude",
                 index=SUMMARY_TABLE,
-                children=(methods(EXCLUDER, title="Comparison.exclude.{name}"),),
+                children=(methods(EXCLUDER, title="ComparisonExpr.exclude.{name}"),),
             ),
-            page(f"{COMPARISON_MODULE}.ComparisonResult", nav_label="Result"),
+            page(COMPARISON, nav_label="Result"),
         ),
     ),
     Section(
