@@ -1,0 +1,113 @@
+from collections.abc import Callable
+
+import duckdb
+import polars as pl
+import pytest
+from narwhals.typing import IntoFrame
+from polars.testing import assert_frame_equal
+
+from wordlevel.constants import DOC_ID_COL, FREQ_COL, TOKEN
+from wordlevel.corpus.constructors import (
+    from_corpus,
+    from_dataframe,
+    from_freqs,
+    from_polars,
+)
+from wordlevel.corpus.corpus import Corpus
+
+
+class TestFromCorpus:
+    def test_shares_data_and_collected_frames(self):
+        corpus = Corpus.from_freqs({"a": 1}).alias("named")
+        _ = corpus.df_corpus_freqs
+
+        data = from_corpus(corpus)
+
+        assert data.lf is corpus._lf
+        assert data.name == "named"
+        assert data.df_corpus_freqs is corpus._df_corpus_freqs
+
+
+class TestFromPolars:
+    def test_with_doc_col_produces_canonical_frame(self):
+        """The doc, token, and frequency columns are renamed, and frequencies cast to Int64."""
+        df = pl.DataFrame(
+            {"doc": ["d1", "d1", "d2"], "word": ["a", "b", "a"], "count": [1, 2, 3]},
+            schema_overrides={"count": pl.UInt32},
+        )
+
+        data = from_polars(df=df, token_col="word", freq_col="count", doc_col="doc")
+
+        expected = pl.DataFrame(
+            {DOC_ID_COL: ["d1", "d1", "d2"], TOKEN: ["a", "b", "a"], FREQ_COL: [1, 2, 3]},
+            schema_overrides={FREQ_COL: pl.Int64},
+        )
+        assert_frame_equal(data.lf.collect(), expected)
+        assert data.name is None
+
+    def test_without_doc_col_is_a_single_document(self):
+        """Without a doc column, every row belongs to document 0."""
+        df = pl.DataFrame({"word": ["a", "b"], "count": [1, 2]})
+
+        data = from_polars(df=df, token_col="word", freq_col="count", doc_col=None)
+
+        assert data.lf.collect()[DOC_ID_COL].to_list() == [0, 0]
+
+    @pytest.mark.parametrize(
+        ("token_col", "freq_col", "doc_col"),
+        [
+            ("missing", "count", None),
+            ("word", "missing", None),
+            ("word", "count", "missing"),
+        ],
+        ids=["token", "freq", "doc"],
+    )
+    def test_missing_column_raises(self, token_col, freq_col, doc_col):
+        df = pl.DataFrame({"word": ["a"], "count": [1]})
+
+        with pytest.raises(KeyError, match="missing"):
+            from_polars(df=df, token_col=token_col, freq_col=freq_col, doc_col=doc_col)
+
+    def test_float_freq_col_raises(self):
+        df = pl.DataFrame({"word": ["a"], "count": [1.0]})
+
+        with pytest.raises(TypeError, match="integer dtype"):
+            from_polars(df=df, token_col="word", freq_col="count")
+
+
+class TestFromDataframe:
+    @pytest.mark.parametrize(
+        "to_native",
+        [
+            pl.DataFrame.to_pandas,
+            lambda df: duckdb.from_arrow(df.to_arrow()),
+        ],
+        ids=["pandas", "duckdb"],
+    )
+    def test_non_polars_frame(self, to_native: Callable[[pl.DataFrame], IntoFrame]):
+        df = pl.DataFrame({"word": ["a", "b"], "count": [1, 2]})
+
+        data = from_dataframe(df=to_native(df), token_col="word", freq_col="count")
+
+        assert data.lf.collect()[TOKEN].to_list() == ["a", "b"]
+
+
+class TestFromFreqs:
+    def test_produces_canonical_frame(self):
+        data = from_freqs({"a": 1, "b": 2})
+
+        expected = pl.DataFrame({DOC_ID_COL: [0, 0], TOKEN: ["a", "b"], FREQ_COL: [1, 2]})
+        assert_frame_equal(data.lf.collect(), expected)
+
+    def test_float_values_raise(self):
+        with pytest.raises(TypeError, match="integer dtype"):
+            from_freqs({"a": 1.5})  # type: ignore[dict-item]  # testing invalid input
+
+    def test_mixed_int_and_float_values_raise(self):
+        # Polars rejects the mixed values while building the frame, before the dtype check
+        with pytest.raises(TypeError):
+            from_freqs({"a": 1, "b": 2.5})  # type: ignore[dict-item]  # testing invalid input
+
+    def test_empty_raises(self):
+        with pytest.raises(ValueError, match="no token frequencies"):
+            from_freqs({})
