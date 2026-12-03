@@ -1,0 +1,195 @@
+from __future__ import annotations
+
+from collections.abc import Mapping
+
+import polars as pl
+from narwhals.typing import IntoFrame
+
+from wordlevel.corpus.constructors import CorpusData, from_dataframe, from_freqs, from_polars
+from wordlevel.frames import is_dataframe
+
+
+class Corpus:
+    """
+    A collection of documents and the frequencies of the tokens in them.
+
+    Args:
+        data:
+            The token frequency data. Accepts a Polars DataFrame or LazyFrame, a dataframe from
+            any other backend supported by Narwhals, or a `{token: frequency}` mapping. The class
+            will attempt to infer the structure of the data and use the appropriate constructor.
+        token_col:
+            If the `data` is a dataframe, the column that contains the tokens (words, subwords,
+            n-grams, etc.), which must be provided. Ignored otherwise
+        freq_col:
+            If the `data` is a dataframe, the column that contains the frequency of each token in
+            its document, which must be provided and have an integer dtype. Ignored otherwise
+        doc_col:
+            If the `data` is a dataframe, the column that identifies the document each row belongs
+            to. If not provided, the whole dataframe is treated as a single document. Ignored
+            otherwise
+
+    Raises:
+        ValueError: If `data` is a dataframe and `token_col` or `freq_col` is not provided.
+        TypeError: If `data` is not one of the supported types.
+    """
+
+    def __init__(
+        self,
+        data: pl.DataFrame | pl.LazyFrame | IntoFrame | CorpusData | Mapping[str, int],
+        token_col: str | None = None,
+        freq_col: str | None = None,
+        doc_col: str | None = None,
+    ) -> None:
+        if isinstance(data, CorpusData):
+            init_data = data
+        elif isinstance(data, (pl.DataFrame, pl.LazyFrame)):
+            if token_col is None:
+                raise ValueError("`token_col` must be specified if providing a DataFrame")
+            if freq_col is None:
+                raise ValueError("`freq_col` must be specified if providing a DataFrame")
+            init_data = from_polars(
+                df=data,
+                token_col=token_col,
+                freq_col=freq_col,
+                doc_col=doc_col,
+            )
+        elif is_dataframe(data):
+            if token_col is None:
+                raise ValueError("`token_col` must be specified if providing a DataFrame")
+            if freq_col is None:
+                raise ValueError("`freq_col` must be specified if providing a DataFrame")
+            init_data = from_dataframe(
+                df=data,
+                token_col=token_col,
+                freq_col=freq_col,
+                doc_col=doc_col,
+            )
+        elif isinstance(data, Mapping):
+            init_data = from_freqs(freqs=data)
+        else:
+            raise TypeError(f"Input type not supported: {type(data)}")
+
+        self._init_from_corpus_data(init_data)
+
+    def _init_from_corpus_data(self, data: CorpusData) -> None:
+        """
+        Initializes the corpus given the core `CorpusData`.
+        """
+        self._lf = data.lf
+        self._name = data.name
+
+    @classmethod
+    def from_freqs(cls, freqs: Mapping[str, int]) -> Corpus:
+        """
+        Creates a `Corpus` from a token-to-frequency mapping.
+
+        The corpus has a single document.
+
+        Args:
+            freqs:
+                A mapping of `{token: frequency}`. Frequencies must be integers
+
+        Returns:
+            A `Corpus` with a single document containing the provided tokens and frequencies
+
+        Raises:
+            ValueError: If `freqs` has no token frequencies.
+            TypeError: If any frequency in `freqs` is not an integer.
+        """
+        init_data = from_freqs(freqs=freqs)
+
+        return cls(data=init_data)
+
+    @classmethod
+    def from_polars(
+        cls,
+        df: pl.DataFrame | pl.LazyFrame,
+        token_col: str,
+        freq_col: str,
+        doc_col: str | None = None,
+    ) -> Corpus:
+        """
+        Creates a `Corpus` from a Polars dataframe of document-token frequencies.
+
+        Args:
+            df:
+                A Polars DataFrame or LazyFrame with one row per token per document
+            token_col:
+                The column that contains the tokens (words, subwords, n-grams, etc.)
+            freq_col:
+                The column that contains the frequency of each token in its document. Must have
+                an integer dtype
+            doc_col:
+                The column that identifies the document each row belongs to. If not provided, the
+                whole dataframe is treated as a single document
+
+        Returns:
+            A `Corpus` representing the provided documents, tokens, and frequencies
+
+        Raises:
+            KeyError: If `token_col` is not a column in `df`.
+            KeyError: If `freq_col` is not a column in `df`.
+            KeyError: If `doc_col` is provided and is not a column in `df`.
+            TypeError: If `freq_col` does not have an integer dtype.
+        """
+        init_data = from_polars(
+            df=df,
+            token_col=token_col,
+            freq_col=freq_col,
+            doc_col=doc_col,
+        )
+
+        return cls(data=init_data)
+
+    @classmethod
+    def from_dataframe(
+        cls,
+        df: IntoFrame,
+        token_col: str,
+        freq_col: str,
+        doc_col: str | None = None,
+    ) -> Corpus:
+        """
+        Creates a `Corpus` from any document-token dataframe supported by Narwhals.
+
+        The dataframe is converted to Polars before the corpus is constructed.
+
+        Warning:
+            The corpus is backed by Polars. Any dataframe it returns is a Polars dataframe,
+            regardless of the backend that the data came from.
+
+            Polars dataframes are used as given, so a LazyFrame stays lazy. Dataframes from other
+            lazy backends, like DuckDB and PySpark, are materialized in memory.
+
+        Args:
+            df:
+                A dataframe with one row per token per document, from any backend supported by
+                Narwhals
+            token_col:
+                The column that contains the tokens (words, subwords, n-grams, etc.)
+            freq_col:
+                The column that contains the frequency of each token in its document. Must have
+                an integer dtype
+            doc_col:
+                The column that identifies the document each row belongs to. If not provided, the
+                whole dataframe is treated as a single document
+
+        Returns:
+            A `Corpus` representing the provided documents, tokens, and frequencies
+
+        Raises:
+            TypeError: If `df` is not a dataframe that can be converted to Polars.
+            KeyError: If `token_col` is not a column in `df`.
+            KeyError: If `freq_col` is not a column in `df`.
+            KeyError: If `doc_col` is provided and is not a column in `df`.
+            TypeError: If `freq_col` does not have an integer dtype.
+        """
+        init_data = from_dataframe(
+            df=df,
+            token_col=token_col,
+            freq_col=freq_col,
+            doc_col=doc_col,
+        )
+
+        return cls(data=init_data)
