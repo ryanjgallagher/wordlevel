@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import polars as pl
 from narwhals.typing import IntoFrame
@@ -9,6 +10,10 @@ from polars import col
 
 from wordlevel.constants import DOC_ID_COL, FREQ_COL, TOKEN
 from wordlevel.frames import to_polars
+
+
+if TYPE_CHECKING:
+    from wordlevel.corpus.corpus import Corpus
 
 
 @dataclass
@@ -21,10 +26,33 @@ class CorpusData:
             LazyFrame of the corpus's token frequencies, with one row per token per document
         name:
             The name of the corpus
+        df_corpus_freqs:
+            The collected corpus-level token frequencies, or `None` if they have not been collected
     """
 
     lf: pl.LazyFrame
     name: str | None
+    df_corpus_freqs: pl.DataFrame | None = None
+
+
+def from_corpus(corpus: Corpus) -> CorpusData:
+    """
+    Creates the data for a new corpus from an existing one.
+
+    The new corpus shares the data of the original, including any frames that have already been
+    collected, without mutating it.
+
+    Args:
+        corpus: An existing `Corpus`
+
+    Returns:
+        The `CorpusData` needed to initialize a new corpus
+    """
+    return CorpusData(
+        lf=corpus._lf,
+        name=corpus._name,
+        df_corpus_freqs=corpus._df_corpus_freqs,
+    )
 
 
 def from_polars(

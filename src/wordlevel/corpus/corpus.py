@@ -1,11 +1,20 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import replace
 
 import polars as pl
 from narwhals.typing import IntoFrame
+from polars import col
 
-from wordlevel.corpus.constructors import CorpusData, from_dataframe, from_freqs, from_polars
+from wordlevel.constants import FREQ_COL, TOKEN
+from wordlevel.corpus.constructors import (
+    CorpusData,
+    from_corpus,
+    from_dataframe,
+    from_freqs,
+    from_polars,
+)
 from wordlevel.frames import is_dataframe
 
 
@@ -78,6 +87,74 @@ class Corpus:
         """
         self._lf = data.lf
         self._name = data.name
+        self._df_corpus_freqs = data.df_corpus_freqs
+
+    @property
+    def name(self) -> str | None:
+        """The name of the corpus, or `None` if it is unnamed."""
+        return self._name
+
+    @property
+    def df_doc_freqs(self) -> pl.DataFrame:
+        """
+        The dataframe of token frequencies in each document, with one row per token per document.
+        """
+        df = self._lf.collect()
+        self._lf = df.lazy()
+
+        return df
+
+    @property
+    def df(self) -> pl.DataFrame:
+        """An alias for [`df_doc_freqs`][wordlevel.corpus.corpus.Corpus.df_doc_freqs]."""
+        return self.df_doc_freqs
+
+    @property
+    def df_corpus_freqs(self) -> pl.DataFrame:
+        """
+        The dataframe of token frequencies across the whole corpus, with one row per token, where
+        its frequency is summed over all documents.
+        """
+        if self._df_corpus_freqs is None:
+            self._df_corpus_freqs = self._lf_corpus_freqs.collect()
+
+        return self._df_corpus_freqs
+
+    @property
+    def _lf_corpus_freqs(self) -> pl.LazyFrame:
+        """
+        The corpus-level token frequencies as a LazyFrame.
+
+        Uses the collected corpus-level frame if there is one. Otherwise it is derived from the
+        current document-token frame, so it reuses that frame if it has been collected.
+        """
+        if self._df_corpus_freqs is not None:
+            return self._df_corpus_freqs.lazy()
+
+        return self._lf.group_by(TOKEN).agg(col(FREQ_COL).sum())
+
+    def alias(self, name: str) -> Corpus:
+        """
+        Names the corpus.
+
+        The original corpus is left unchanged. The new corpus shares its data, including any
+        frames that have already been collected.
+
+        Args:
+            name: The name of the corpus
+
+        Returns:
+            A new `Corpus` with the same data and the provided name
+
+        Raises:
+            ValueError: If `name` is an empty string.
+        """
+        if not name:
+            raise ValueError("The corpus name cannot be an empty string")
+
+        init_data = replace(from_corpus(self), name=name)
+
+        return Corpus(data=init_data)
 
     @classmethod
     def from_freqs(cls, freqs: Mapping[str, int]) -> Corpus:

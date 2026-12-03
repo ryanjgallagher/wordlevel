@@ -1,7 +1,8 @@
 import polars as pl
 import pytest
+from polars.testing import assert_frame_equal
 
-from wordlevel.constants import DOC_ID_COL, TOKEN
+from wordlevel.constants import DOC_ID_COL, FREQ_COL, TOKEN
 from wordlevel.corpus.constructors import CorpusData
 from wordlevel.corpus.corpus import Corpus
 
@@ -60,3 +61,69 @@ class TestConstructorValidation:
     def test_unsupported_type_raises(self):
         with pytest.raises(TypeError, match="Input type not supported"):
             Corpus(["a", "b"])  # type: ignore[arg-type]  # testing invalid input
+
+
+class TestAccessors:
+    def test_df_corpus_freqs_sums_across_documents(self):
+        df = pl.DataFrame({"doc": [1, 1, 2], "word": ["a", "b", "a"], "count": [1, 2, 3]})
+        corpus = Corpus.from_polars(df, token_col="word", freq_col="count", doc_col="doc")
+
+        expected = pl.DataFrame({TOKEN: ["a", "b"], FREQ_COL: [4, 2]})
+        assert_frame_equal(corpus.df_corpus_freqs.sort(TOKEN), expected)
+
+
+class TestAlias:
+    def test_names_new_corpus_and_leaves_original_unnamed(self):
+        corpus = Corpus.from_freqs({"a": 1})
+
+        aliased = corpus.alias("named")
+
+        assert aliased.name == "named"
+        assert corpus.name is None
+
+
+class TestMemoization:
+    @pytest.fixture
+    def runs(self) -> list[int]:
+        """One entry per run of the source plan."""
+        return []
+
+    @pytest.fixture
+    def corpus(self, runs) -> Corpus:
+        def count_run(df: pl.DataFrame) -> pl.DataFrame:
+            runs.append(1)
+            return df
+
+        lf = pl.LazyFrame(
+            {"doc": [1, 1, 2], "word": ["a", "b", "a"], "count": [1, 2, 3]}
+        ).map_batches(count_run)
+
+        return Corpus.from_polars(lf, token_col="word", freq_col="count", doc_col="doc")
+
+    def test_df_doc_freqs_collects_once(self, corpus, runs):
+        _ = corpus.df_doc_freqs
+        _ = corpus.df_doc_freqs
+
+        assert len(runs) == 1
+
+    def test_df_corpus_freqs_collects_once(self, corpus, runs):
+        _ = corpus.df_corpus_freqs
+        _ = corpus.df_corpus_freqs
+
+        assert len(runs) == 1
+
+    def test_df_corpus_freqs_reuses_collected_df_doc_freqs(self, corpus, runs):
+        _ = corpus.df_doc_freqs
+        _ = corpus.df_corpus_freqs
+
+        assert len(runs) == 1
+
+    def test_alias_reuses_collected_frames(self, corpus, runs):
+        _ = corpus.df_doc_freqs
+        _ = corpus.df_corpus_freqs
+
+        aliased = corpus.alias("named")
+        _ = aliased.df_doc_freqs
+        _ = aliased.df_corpus_freqs
+
+        assert len(runs) == 1

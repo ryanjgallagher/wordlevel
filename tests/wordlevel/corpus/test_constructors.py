@@ -7,7 +7,25 @@ from narwhals.typing import IntoFrame
 from polars.testing import assert_frame_equal
 
 from wordlevel.constants import DOC_ID_COL, FREQ_COL, TOKEN
-from wordlevel.corpus.constructors import from_dataframe, from_freqs, from_polars
+from wordlevel.corpus.constructors import (
+    from_corpus,
+    from_dataframe,
+    from_freqs,
+    from_polars,
+)
+from wordlevel.corpus.corpus import Corpus
+
+
+class TestFromCorpus:
+    def test_shares_data_and_collected_frames(self):
+        corpus = Corpus.from_freqs({"a": 1}).alias("named")
+        _ = corpus.df_corpus_freqs
+
+        data = from_corpus(corpus)
+
+        assert data.lf is corpus._lf
+        assert data.name == "named"
+        assert data.df_corpus_freqs is corpus._df_corpus_freqs
 
 
 class TestFromPolars:
