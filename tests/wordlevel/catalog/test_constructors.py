@@ -553,6 +553,21 @@ class TestFromCorpora:
 
         assert len(runs) == 0
 
+    @pytest.mark.parametrize("constructor", [Catalog, Catalog.from_corpora])
+    def test_catalog_from_corpora(self, constructor):
+        corpora = [Corpus({"hi": 1}).alias("a"), Corpus({"hi": 2}).alias("b")]
+
+        catalog = constructor(corpora)
+
+        assert catalog._freq_cols == {"a", "b"}
+
+    def test_catalog_ignores_corpora_arg_for_corpora(self):
+        corpora = [Corpus({"hi": 1}).alias("a"), Corpus({"hi": 2}).alias("b")]
+
+        catalog = Catalog(corpora, corpora=["x", "y"])
+
+        assert catalog._freq_cols == {"a", "b"}
+
 
 @pytest.mark.parametrize("normalization_suffix", ["suffix1", "suffix2"])
 def test_normalize_frequency_columns(normalization_suffix):

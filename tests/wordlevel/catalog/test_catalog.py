@@ -8,6 +8,7 @@ from polars.testing import assert_frame_equal
 from wordlevel.catalog.catalog import Catalog
 from wordlevel.comparison.comparison import comp
 from wordlevel.constants import RANK_COL, SCORE_COL
+from wordlevel.corpus.corpus import Corpus
 from wordlevel.plots.plotter import Plotter
 
 
@@ -235,6 +236,15 @@ class TestIntegration:
         assert "1vs2" in catalog_new.comparisons
         assert "2vs3" in catalog_new.comparisons
         assert "1vs3" in catalog_new.comparisons
+
+    def test_workflow_from_corpora(self) -> None:
+        cl = Catalog(
+            [Corpus({"hi": 1, "hey": 2}).alias("a"), Corpus({"hi": 3, "bye": 4}).alias("b")]
+        )
+
+        catalog_new = cl.with_comparisons(comp("a", "b").score.proportion().alias("a_vs_b"))
+
+        assert catalog_new.comparisons["a_vs_b"].df.height > 0
 
 
 # ============================================================================
