@@ -106,7 +106,7 @@ def basic_score_plan(
 
         - `score_alias`: the token's contribution
         - `rank_alias`: the rank of the contribution's magnitude, where rank 1 is the largest and
-          ties are broken by row order
+          ties are broken alphabetically by token
         - `attribution_alias`: the corpus or direction the contribution is attributed to
     """
     attribution_cols = {}
@@ -123,9 +123,7 @@ def basic_score_plan(
             freqs_cmp,
             score_func(freqs1=freqs_ref, freqs2=freqs_cmp).alias(score_alias),
         )
-        .with_columns(
-            col(score_alias).abs().rank(descending=True, method="ordinal").alias(rank_alias)
-        )
+        .with_columns(rank_by_magnitude(scores=col(score_alias), tokens=token).alias(rank_alias))
         .pipe(
             attribute_scores,
             **attribution_cols,
@@ -226,7 +224,7 @@ def weighted_average_score_plan(
           contribution
         - `score_alias`: the token's contribution
         - `rank_alias`: the rank of the contribution's magnitude, where rank 1 is the largest and
-          ties are broken by row order
+          ties are broken alphabetically by token
         - The six bar columns and their counteracted columns
         - `attribution_alias`: the corpus or direction the contribution is attributed to
     """
@@ -281,13 +279,12 @@ def weighted_average_score_plan(
             reference_score=reference_score,
             normalize=False,
             include_total_difference=True,
-            include_rank=True,
             frequency_diff_alias="freq_diff",
             weighted_score_diff_alias="weighted_score_diff",
             reference_score_diff_alias="ref_score_diff",
             total_difference_alias=score_alias,
-            rank_alias=rank_alias,
         )
+        .with_columns(rank_by_magnitude(scores=col(score_alias), tokens=token).alias(rank_alias))
         .pipe(
             get_shift_plot_components,
             frequency_diff=col("freq_diff"),
@@ -466,3 +463,24 @@ def lexicon_join_plan(
         df = df.filter(col(score_alias_ref).is_not_null() & col(score_alias_cmp).is_not_null())
 
     return df
+
+
+def rank_by_magnitude(scores: pl.Expr, tokens: pl.Expr) -> pl.Expr:
+    """
+    Ranks scores by their magnitude, where rank 1 is the largest. Ties are broken alphabetically
+    by token, so the ranks do not depend on row order.
+
+    Args:
+        scores:
+            The scores to rank
+        tokens:
+            The token of each score, used to break ties
+
+    Returns:
+        The ordinal rank of each score's magnitude
+    """
+    # Order the row indices by rank, then invert that ordering to get each row's rank
+    return (
+        pl.int_range(pl.len()).sort_by([scores.abs(), tokens], descending=[True, False]).arg_sort()
+        + 1
+    )
