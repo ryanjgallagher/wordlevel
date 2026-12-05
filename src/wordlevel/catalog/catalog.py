@@ -21,6 +21,7 @@ from wordlevel.catalog.constructors import (
     from_wl_dataset,
 )
 from wordlevel.comparison.comparison import Comparison, ComparisonExpr
+from wordlevel.constants import TOKEN
 from wordlevel.corpus.corpus import Corpus
 from wordlevel.datasets.dataset import Dataset
 from wordlevel.frames import is_dataframe
@@ -114,7 +115,6 @@ class Catalog:
         Initializes the catalog given the core `CatalogData`.
         """
         self._df = data.df
-        self._token_col = data.token_col
         self._freq_cols = set(data.freq_cols)
         self._normalization_suffix = data.normalization_suffix
         self._comparisons = data.comparisons
@@ -368,7 +368,7 @@ class Catalog:
         """
         Namespace for plotting methods. See [available plots](plot/index.md).
         """
-        return Plotter(self.comparisons, self._token_col)
+        return Plotter(self.comparisons, TOKEN)
 
     def with_comparisons(self, *exprs: ComparisonExpr) -> Catalog:
         """
@@ -395,7 +395,7 @@ class Catalog:
             result = Comparison.from_expr(
                 expr,
                 self._df,
-                token_col=self._token_col,
+                token_col=TOKEN,
             )
             catalog._comparisons[result.alias] = result
 

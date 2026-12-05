@@ -24,6 +24,7 @@ from wordlevel.constants import (
     PLOT_CONTRIBUTION_TYPE_COL,
     RANK_COL,
     SCORE_COL,
+    TOKEN,
 )
 from wordlevel.plots.plotter import PlotCacheKey, Plotter, PlotType
 
@@ -32,7 +33,7 @@ from wordlevel.plots.plotter import PlotCacheKey, Plotter, PlotType
 def df_mock() -> pl.DataFrame:
     return pl.DataFrame(
         {
-            "word": ["the", "cat", "dog", "ran", "fast"],
+            TOKEN: ["the", "cat", "dog", "ran", "fast"],
             "freq1": [100, 50, 30, 20, 10],
             "freq2": [90, 60, 25, 18, 15],
         }
@@ -42,7 +43,7 @@ def df_mock() -> pl.DataFrame:
 @pytest.fixture
 def catalog(df_mock) -> Catalog:
     """Catalog pre-loaded with both a non-weighted-avg ('freq_comp') and weighted-avg ('entropy_comp') comparison."""
-    base = Catalog(df_mock, token_col="word", corpora=["freq1", "freq2"])
+    base = Catalog(df_mock, token_col=TOKEN, corpora=["freq1", "freq2"])
 
     freq = comp("freq1", "freq2").score.frequency().alias("freq_comp")
     entropy = comp("freq1", "freq2").score.tsallis_entropy().alias("entropy_comp")
@@ -54,7 +55,7 @@ class TestGetPlotDf:
     @pytest.mark.parametrize("plot_type", ["bar", "shift"])
     def test_output_columns(self, catalog: Catalog, plot_type: PlotType) -> None:
         """Output DataFrame has exactly the four expected columns regardless of plot type."""
-        plotter = Plotter(catalog.comparisons, "word")
+        plotter = Plotter(catalog.comparisons, TOKEN)
 
         df_result = plotter._get_plot_df(
             comparison=catalog.comparisons["entropy_comp"],
@@ -63,7 +64,7 @@ class TestGetPlotDf:
         )
 
         assert set(df_result.columns) == {
-            "word",
+            TOKEN,
             RANK_COL,
             PLOT_CONTRIBUTION_COL,
             PLOT_CONTRIBUTION_TYPE_COL,
@@ -71,7 +72,7 @@ class TestGetPlotDf:
 
     def test_caching_same_max_rank(self, catalog: Catalog) -> None:
         """The same DataFrame object is returned on repeated calls with the same max_rank."""
-        plotter = Plotter(catalog.comparisons, "word")
+        plotter = Plotter(catalog.comparisons, TOKEN)
         comp_result = catalog.comparisons["entropy_comp"]
 
         df1 = plotter._get_plot_df(comparison=comp_result, plot_type="bar", max_rank=50)
@@ -85,7 +86,7 @@ class TestGetPlotDf:
 
     def test_caching_smaller_max_rank(self, catalog: Catalog) -> None:
         """A smaller max_rank returns a filtered view from the cache without recomputing."""
-        plotter = Plotter(catalog.comparisons, "word")
+        plotter = Plotter(catalog.comparisons, TOKEN)
         comp_result = catalog.comparisons["entropy_comp"]
 
         df_large = plotter._get_plot_df(comparison=comp_result, plot_type="bar", max_rank=50)
@@ -100,7 +101,7 @@ class TestGetPlotDf:
 
     def test_caching_larger_max_rank_recomputes(self, catalog: Catalog) -> None:
         """A larger max_rank triggers recomputation and overwrites the cache entry."""
-        plotter = Plotter(catalog.comparisons, "word")
+        plotter = Plotter(catalog.comparisons, TOKEN)
         comp_result = catalog.comparisons["entropy_comp"]
 
         df_small = plotter._get_plot_df(comparison=comp_result, plot_type="bar", max_rank=2)
@@ -115,7 +116,7 @@ class TestGetPlotDf:
 
     def test_caching_isolates_by_split_flag(self, catalog: Catalog) -> None:
         """Different split_nonnegative_by_corpus values produce independent cache entries."""
-        plotter = Plotter(catalog.comparisons, "word")
+        plotter = Plotter(catalog.comparisons, TOKEN)
         comp_result = catalog.comparisons["entropy_comp"]
 
         df_split = plotter._get_plot_df(
@@ -131,7 +132,7 @@ class TestGetPlotDf:
     def test_show_totals_fetches_full_vocab_and_caches_separately(self, catalog: Catalog) -> None:
         """`show_totals` keeps the full vocabulary (so totals sum over every token) and is cached
         under a separate key from the top-`max_rank` (totals-hidden) df."""
-        plotter = Plotter(catalog.comparisons, "word")
+        plotter = Plotter(catalog.comparisons, TOKEN)
         comp_result = catalog.comparisons["entropy_comp"]
 
         df_top2 = plotter._get_plot_df(
@@ -142,8 +143,8 @@ class TestGetPlotDf:
         )
 
         # The catalog has 5 tokens: the totals df keeps all of them; the display df is the top 2.
-        assert df_totals["word"].n_unique() == 5
-        assert df_top2["word"].n_unique() == 2
+        assert df_totals[TOKEN].n_unique() == 5
+        assert df_top2[TOKEN].n_unique() == 2
 
         # Separate cache entries; the totals entry is unfiltered (`max_rank` is None).
         assert len(plotter._plot_dfs) == 2
@@ -158,13 +159,13 @@ class TestGetPlotDf:
     def test_caching_serves_concrete_from_full_df(self, catalog: Catalog) -> None:
         """A concrete max_rank request is served (filtered) from a cached full (`None`) df without
         recomputing or overwriting the cache entry."""
-        plotter = Plotter(catalog.comparisons, "word")
+        plotter = Plotter(catalog.comparisons, TOKEN)
         comp_result = catalog.comparisons["entropy_comp"]
 
         df_full = plotter._get_plot_df(comparison=comp_result, plot_type="bar", max_rank=None)
         df_top2 = plotter._get_plot_df(comparison=comp_result, plot_type="bar", max_rank=2)
 
-        assert df_top2["word"].n_unique() == 2
+        assert df_top2[TOKEN].n_unique() == 2
         assert df_top2.height < df_full.height
         assert len(plotter._plot_dfs) == 1
 
@@ -186,13 +187,13 @@ class TestBorrowSymbol:
             .alias("borrow_comp")
         )
 
-        base = Catalog(df_mock, token_col="word", corpora=["freq1", "freq2"])
+        base = Catalog(df_mock, token_col=TOKEN, corpora=["freq1", "freq2"])
 
         return base.with_comparisons(borrowed)
 
     def test_symbol_appended_to_borrowed_tokens_only(self, borrow_catalog: Catalog) -> None:
         """Tokens with a borrowed score end in the symbol; tokens in both lexicons are unchanged."""
-        plotter = Plotter(borrow_catalog.comparisons, "word")
+        plotter = Plotter(borrow_catalog.comparisons, TOKEN)
 
         df_result = plotter._get_plot_df(
             comparison=borrow_catalog.comparisons["borrow_comp"],
@@ -201,11 +202,11 @@ class TestBorrowSymbol:
             borrow_symbol="*",
         )
 
-        assert set(df_result["word"].to_list()) == {"the", "cat", "dog", "ran*", "fast*"}
+        assert set(df_result[TOKEN].to_list()) == {"the", "cat", "dog", "ran*", "fast*"}
 
     def test_no_symbol_appended_when_symbol_is_none(self, borrow_catalog: Catalog) -> None:
         """Without a symbol, borrowed tokens keep their original labels."""
-        plotter = Plotter(borrow_catalog.comparisons, "word")
+        plotter = Plotter(borrow_catalog.comparisons, TOKEN)
 
         df_result = plotter._get_plot_df(
             comparison=borrow_catalog.comparisons["borrow_comp"],
@@ -214,11 +215,11 @@ class TestBorrowSymbol:
             borrow_symbol=None,
         )
 
-        assert set(df_result["word"].to_list()) == {"the", "cat", "dog", "ran", "fast"}
+        assert set(df_result[TOKEN].to_list()) == {"the", "cat", "dog", "ran", "fast"}
 
     def test_symbol_is_not_cached_with_the_plot_df(self, borrow_catalog: Catalog) -> None:
         """A later call re-labels from the cached, unsuffixed tokens rather than the labelled ones."""
-        plotter = Plotter(borrow_catalog.comparisons, "word")
+        plotter = Plotter(borrow_catalog.comparisons, TOKEN)
         comp_result = borrow_catalog.comparisons["borrow_comp"]
 
         plotter._get_plot_df(
@@ -229,11 +230,11 @@ class TestBorrowSymbol:
         )
 
         # A stale cache would give "ran*"; a suffix applied to a suffixed label would give "ran*#"
-        assert set(df_result["word"].to_list()) == {"the", "cat", "dog", "ran#", "fast#"}
+        assert set(df_result[TOKEN].to_list()) == {"the", "cat", "dog", "ran#", "fast#"}
 
     def test_symbol_ignored_when_the_comparison_cannot_borrow(self, catalog: Catalog) -> None:
         """A symbol is a no-op for a measure that never borrows scores, rather than an error."""
-        plotter = Plotter(catalog.comparisons, "word")
+        plotter = Plotter(catalog.comparisons, TOKEN)
 
         df_result = plotter._get_plot_df(
             comparison=catalog.comparisons["entropy_comp"],
@@ -242,7 +243,7 @@ class TestBorrowSymbol:
             borrow_symbol="*",
         )
 
-        assert set(df_result["word"].to_list()) == {"the", "cat", "dog", "ran", "fast"}
+        assert set(df_result[TOKEN].to_list()) == {"the", "cat", "dog", "ran", "fast"}
 
 
 def _grand_total_bars_layer(chart: alt.TopLevelMixin) -> alt.Chart:
@@ -286,7 +287,7 @@ CONFIG_PARAM_OVERRIDES = [
 class TestBar:
     def test_wiring(self, df_mock: pl.DataFrame, catalog: Catalog) -> None:
         """bar() returns a LayerChart with 4 layers and the correct number of data rows."""
-        plotter = Plotter(catalog.comparisons, "word")
+        plotter = Plotter(catalog.comparisons, TOKEN)
         chart = plotter.bar("freq_comp")
 
         assert isinstance(chart, alt.LayerChart)
@@ -301,7 +302,7 @@ class TestBar:
         self, catalog: Catalog, param: str, config_class: type, fields: dict
     ) -> None:
         """Each config parameter renders the same chart from a config instance or a matching dict"""
-        plotter = Plotter(catalog.comparisons, "word")
+        plotter = Plotter(catalog.comparisons, TOKEN)
         from_object = plotter.bar("freq_comp", show_totals=True, **{param: config_class(**fields)})
         from_dict = plotter.bar("freq_comp", show_totals=True, **{param: fields})
 
@@ -318,7 +319,7 @@ class TestBar:
         self, catalog: Catalog, color_config: BarColorConfig | dict
     ) -> None:
         """`color_config` accepts either a `BarColorConfig` instance or a matching dict."""
-        plotter = Plotter(catalog.comparisons, "word")
+        plotter = Plotter(catalog.comparisons, TOKEN)
         chart = plotter.bar("freq_comp", color_config=color_config)
 
         # The reference color override should propagate to the bars layer's color range
@@ -336,7 +337,7 @@ class TestBar:
         self, catalog: Catalog, color_config: BarColorConfig | dict
     ) -> None:
         """For a score-sign measure, the same `BarColorConfig` carries the reinforce/offset pair."""
-        plotter = Plotter(catalog.comparisons, "word")
+        plotter = Plotter(catalog.comparisons, TOKEN)
         chart = plotter.bar("entropy_comp", color_config=color_config)
 
         scale = chart.layer[0].layer[0].to_dict()["encoding"]["color"]["scale"]
@@ -344,7 +345,7 @@ class TestBar:
 
     def test_default_score_sign_bar_uses_reinforce_offset_domain(self, catalog: Catalog) -> None:
         """A score-sign comparison colors its bars by the reinforce/offset labels, not by corpus."""
-        plotter = Plotter(catalog.comparisons, "word")
+        plotter = Plotter(catalog.comparisons, TOKEN)
         chart = plotter.bar("entropy_comp")
 
         scale = chart.layer[0].layer[0].to_dict()["encoding"]["color"]["scale"]
@@ -371,7 +372,7 @@ class TestBar:
         Coloring an attribution the comparison does not produce raises, naming the pair it accepts,
         whether the color is set on a `BarColorConfig` or in a dict
         """
-        plotter = Plotter(catalog.comparisons, "word")
+        plotter = Plotter(catalog.comparisons, TOKEN)
         with pytest.raises(ValueError, match="attributed as"):
             plotter.bar(comparison, color_config=bad_config)
 
@@ -386,7 +387,7 @@ class TestBar:
         self, catalog: Catalog, color_config: BarColorConfig | dict
     ) -> None:
         """"""
-        plotter = Plotter(catalog.comparisons, "word")
+        plotter = Plotter(catalog.comparisons, TOKEN)
         chart = plotter.bar("freq_comp", show_totals=True, color_config=color_config)
 
         scale = _grand_total_bars_layer(chart).to_dict()["encoding"]["color"]["scale"]
@@ -397,7 +398,7 @@ class TestBar:
     ) -> None:
         """With totals shown, bar() fetches the full-vocabulary df (so the totals sum over every
         token), even when only the top `max_rank` are displayed."""
-        plotter = Plotter(catalog.comparisons, "word")
+        plotter = Plotter(catalog.comparisons, TOKEN)
         plotter.bar("freq_comp", max_rank=2, show_totals=True)
 
         totals_entries = [
@@ -407,20 +408,20 @@ class TestBar:
         ]
         assert len(totals_entries) == 1
         assert totals_entries[0].max_rank is None
-        assert totals_entries[0].df["word"].n_unique() == df_mock.height  # all 5 tokens, not top 2
+        assert totals_entries[0].df[TOKEN].n_unique() == df_mock.height  # all 5 tokens, not top 2
 
 
 class TestShift:
     def test_non_weighted_avg_raises(self, catalog: Catalog) -> None:
         """shift() raises ValueError when the comparison is not a weighted average."""
-        plotter = Plotter(catalog.comparisons, "word")
+        plotter = Plotter(catalog.comparisons, TOKEN)
 
         with pytest.raises(ValueError):
             plotter.shift("freq_comp")
 
     def test_wiring(self, df_mock: pl.DataFrame, catalog: Catalog) -> None:
         """shift() returns a LayerChart with 4 layers and the correct number of data rows."""
-        plotter = Plotter(catalog.comparisons, "word")
+        plotter = Plotter(catalog.comparisons, TOKEN)
         chart = plotter.shift("entropy_comp")
 
         assert isinstance(chart, alt.LayerChart)
@@ -435,7 +436,7 @@ class TestShift:
         self, catalog: Catalog, param: str, config_class: type, fields: dict
     ) -> None:
         """Each config parameter renders the same chart from a config instance or a matching dict"""
-        plotter = Plotter(catalog.comparisons, "word")
+        plotter = Plotter(catalog.comparisons, TOKEN)
         from_object = plotter.shift(
             "entropy_comp", show_totals=True, **{param: config_class(**fields)}
         )
@@ -448,7 +449,7 @@ class TestShift:
     ) -> None:
         """With totals shown, shift() fetches the full-vocabulary df (so the totals sum over every
         token), even when only the top `max_rank` are displayed."""
-        plotter = Plotter(catalog.comparisons, "word")
+        plotter = Plotter(catalog.comparisons, TOKEN)
         plotter.shift("entropy_comp", max_rank=2, show_totals=True)
 
         totals_entries = [
@@ -458,7 +459,7 @@ class TestShift:
         ]
         assert len(totals_entries) == 1
         assert totals_entries[0].max_rank is None
-        assert totals_entries[0].df["word"].n_unique() == df_mock.height  # all 5 tokens, not top 2
+        assert totals_entries[0].df[TOKEN].n_unique() == df_mock.height  # all 5 tokens, not top 2
 
     @pytest.mark.parametrize(
         "color_config",
@@ -471,7 +472,7 @@ class TestShift:
         self, catalog: Catalog, color_config: ShiftColorConfig | dict
     ) -> None:
         """`color_config` accepts either a `ShiftColorConfig` instance or a matching dict."""
-        plotter = Plotter(catalog.comparisons, "word")
+        plotter = Plotter(catalog.comparisons, TOKEN)
         chart = plotter.shift("entropy_comp", color_config=color_config)
 
         scale = chart.layer[0].layer[0].to_dict()["encoding"]["color"]["scale"]
@@ -479,7 +480,7 @@ class TestShift:
 
     def test_color_config_reaches_the_grand_total_bar(self, catalog: Catalog) -> None:
         """"""
-        plotter = Plotter(catalog.comparisons, "word")
+        plotter = Plotter(catalog.comparisons, TOKEN)
         chart = plotter.shift(
             "entropy_comp", show_totals=True, color_config={"grand_total": "#ff0000"}
         )
@@ -493,7 +494,7 @@ class TestNormalizedPlot:
 
     @pytest.fixture
     def normalized_catalog(self, df_mock: pl.DataFrame) -> Catalog:
-        return Catalog(df_mock, token_col="word", corpora=["freq1", "freq2"]).with_comparisons(
+        return Catalog(df_mock, token_col=TOKEN, corpora=["freq1", "freq2"]).with_comparisons(
             comp("freq1", "freq2").score.tsallis_entropy().alias("raw"),
             comp("freq1", "freq2").score.tsallis_entropy().normalize("total_diff").alias("normed"),
         )

@@ -92,12 +92,9 @@ def mock_comparison_result(df_mock, freq_cols) -> Comparison:
 
 
 @pytest.fixture
-def mock_catalog_data(
-    df_mock, mock_comparison_result, token_col, freq_cols, norm_suffix
-) -> CatalogData:
+def mock_catalog_data(df_mock, mock_comparison_result, freq_cols, norm_suffix) -> CatalogData:
     return CatalogData(
         df=df_mock,
-        token_col=token_col,
         freq_cols=freq_cols,
         normalization_suffix=norm_suffix,
         comparisons={"comparison": mock_comparison_result},
@@ -110,7 +107,6 @@ class TestConstructors:
         df_mock,
         mock_comparison_result,
         mock_catalog_data,
-        token_col,
         norm_suffix,
         freq_cols,
     ):
@@ -121,7 +117,6 @@ class TestConstructors:
         """
         catalog = Catalog(mock_catalog_data)
 
-        assert catalog._token_col == token_col
         assert catalog._normalization_suffix == norm_suffix
 
         assert sorted(catalog._freq_cols) == sorted(freq_cols)
@@ -139,7 +134,6 @@ class TestConstructors:
         assert cl_original is not cl_new
 
         # Check the classes hold the same data
-        assert cl_original._token_col == cl_new._token_col
         assert cl_original._normalization_suffix == cl_new._normalization_suffix
         assert sorted(cl_original._freq_cols) == sorted(cl_new._freq_cols)
 
@@ -167,14 +161,13 @@ class TestConstructors:
 
         assert isinstance(catalog, Catalog)
 
-        assert catalog._token_col == token_col
         assert sorted(catalog._freq_cols) == sorted(freq_cols)
         assert isinstance(catalog._comparisons, dict)
         assert len(catalog._comparisons) == 0
 
         assert_frame_equal(
-            catalog._df.select(token_col, *freq_cols).collect(),
-            df_mock.collect(),
+            catalog._df.select(TOKEN, *freq_cols).collect(),
+            df_mock.rename({token_col: TOKEN}).collect(),
             check_row_order=False,
             check_column_order=False,
         )
@@ -235,8 +228,8 @@ class TestConstructors:
         catalog = constructor(df_mock.collect().to_pandas(), token_col=token_col, corpora=freq_cols)
 
         assert_frame_equal(
-            catalog._df.select(token_col, *freq_cols).collect(),
-            df_mock.collect(),
+            catalog._df.select(TOKEN, *freq_cols).collect(),
+            df_mock.rename({token_col: TOKEN}).collect(),
             check_row_order=False,
             check_column_order=False,
         )
@@ -247,8 +240,8 @@ class TestConstructors:
         catalog = constructor(df_mock.collect().to_arrow(), token_col=token_col, corpora=freq_cols)
 
         assert_frame_equal(
-            catalog._df.select(token_col, *freq_cols).collect(),
-            df_mock.collect(),
+            catalog._df.select(TOKEN, *freq_cols).collect(),
+            df_mock.rename({token_col: TOKEN}).collect(),
             check_row_order=False,
             check_column_order=False,
         )
@@ -263,8 +256,8 @@ class TestConstructors:
         )
 
         assert_frame_equal(
-            catalog._df.select(token_col, *freq_cols).collect(),
-            df_mock.collect(),
+            catalog._df.select(TOKEN, *freq_cols).collect(),
+            df_mock.rename({token_col: TOKEN}).collect(),
             check_row_order=False,
             check_column_order=False,
         )
@@ -281,8 +274,8 @@ class TestConstructors:
         catalog = constructor(reader, token_col=token_col, corpora=freq_cols)
 
         assert_frame_equal(
-            catalog._df.select(token_col, *freq_cols).collect(),
-            df_mock.collect(),
+            catalog._df.select(TOKEN, *freq_cols).collect(),
+            df_mock.rename({token_col: TOKEN}).collect(),
             check_row_order=False,
             check_column_order=False,
         )
@@ -313,9 +306,6 @@ class TestConstructors:
         assert isinstance(catalog._comparisons, dict)
         assert len(catalog._comparisons) == 0
 
-        # Check token column
-        assert catalog._token_col == TOKEN
-
         # Check freq cols are named correctly using the custom prefix
         assert catalog._freq_cols == set(expected_corpora)
 
@@ -345,9 +335,6 @@ class TestConstructors:
         assert isinstance(catalog, Catalog)
         assert isinstance(catalog._comparisons, dict)
         assert len(catalog._comparisons) == 0
-
-        # Check token column
-        assert catalog._token_col == TOKEN
 
         # Check freq cols are named correctly using the custom prefix
         assert catalog._freq_cols == set(corpora_names)
@@ -381,9 +368,6 @@ class TestConstructors:
         assert isinstance(catalog, Catalog)
         assert isinstance(catalog._comparisons, dict)
         assert len(catalog._comparisons) == 0
-
-        # Token column is inherited from the dataset
-        assert catalog._token_col == token_col
 
         # Frequency columns are the selected corpora (or all corpora when None)
         assert catalog._freq_cols == set(expected_corpora)

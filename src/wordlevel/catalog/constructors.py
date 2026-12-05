@@ -29,8 +29,6 @@ class CatalogData:
     Args:
         df: Polars
             DataFrame representing the frequencies of tokens in the corpora in the catalog.
-        token_col:
-            The column in `df` that contains the tokens (words, subwords, n-grams, etc.)
         freq_cols:
             The columns in `df` that include the token frequencies for each corpus
         normalization_suffix:
@@ -41,7 +39,6 @@ class CatalogData:
     """
 
     df: pl.LazyFrame
-    token_col: str
     freq_cols: Collection[str]
     normalization_suffix: str
     comparisons: dict[str, Comparison]
@@ -91,7 +88,6 @@ def from_catalog(catalog: Catalog) -> CatalogData:
     """
     return CatalogData(
         df=catalog._df.clone().lazy(),
-        token_col=catalog._token_col,
         freq_cols=catalog._freq_cols,
         normalization_suffix=catalog._normalization_suffix,
         comparisons=catalog._comparisons.copy(),
@@ -150,7 +146,10 @@ def from_polars(
     lf = (
         df.clone()
         .lazy()
-        .select(token_col, *[col(freq_col).fill_null(0) for freq_col in deduped_freq_cols])
+        .select(
+            col(token_col).alias(TOKEN),
+            *[col(freq_col).fill_null(0) for freq_col in deduped_freq_cols],
+        )
         .with_columns((cs.by_name(deduped_freq_cols) & cs.integer()).cast(pl.Int64))
     )
 
@@ -166,7 +165,6 @@ def from_polars(
 
     return CatalogData(
         df=lf,
-        token_col=token_col,
         freq_cols=deduped_freq_cols,
         normalization_suffix=normalization_suffix,
         comparisons={},
