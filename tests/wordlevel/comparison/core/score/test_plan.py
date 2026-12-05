@@ -9,6 +9,7 @@ from wordlevel.comparison.core.score.lexicon import DEFAULT_LEXICON_SCORE_COL
 from wordlevel.comparison.core.score.plan import (
     basic_score_plan,
     lexicon_join_plan,
+    rank_by_magnitude,
     weighted_average_score_plan,
 )
 from wordlevel.constants import IS_BORROWED_COL, SHIFT_SCORE_TYPES
@@ -687,3 +688,22 @@ class TestLexiconJoinPlan:
             not_imputed = lexicon_join_plan(df_words, df_token_col=_TOKEN_COL, lexicon=lexicon_dict)
 
             polars.testing.assert_frame_equal(imputed, not_imputed, check_row_order=False)
+
+
+class TestRankByMagnitude:
+    @pytest.mark.parametrize("reverse_rows", [False, True])
+    def test_ties_rank_by_token_regardless_of_row_order(self, reverse_rows: bool) -> None:
+        df = pl.DataFrame({"token": ["d", "b", "a", "c"], "score": [0.5, -1.0, 1.0, 0.5]})
+        if reverse_rows:
+            df = df.reverse()
+
+        df_ranked = df.with_columns(
+            rank_by_magnitude(scores=col("score"), tokens=col("token")).alias("rank")
+        )
+
+        assert dict(df_ranked.select("token", "rank").iter_rows()) == {
+            "a": 1,
+            "b": 2,
+            "c": 3,
+            "d": 4,
+        }

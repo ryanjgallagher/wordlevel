@@ -16,7 +16,7 @@ pl.Config.set_fmt_str_lengths(40)
 
 
 # --8<-- [start:inspect_catalog]
-print(cl.df.head(n=5))
+print(cl.df.sort("Franklin D. Roosevelt", descending=True).head(n=5))
 # --8<-- [end:inspect_catalog]
 
 

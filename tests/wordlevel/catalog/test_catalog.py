@@ -7,7 +7,7 @@ from polars.testing import assert_frame_equal
 
 from wordlevel.catalog.catalog import Catalog
 from wordlevel.comparison.comparison import comp
-from wordlevel.constants import RANK_COL, SCORE_COL
+from wordlevel.constants import RANK_COL, SCORE_COL, TOKEN
 from wordlevel.corpus.corpus import Corpus
 from wordlevel.plots.plotter import Plotter
 
@@ -17,7 +17,7 @@ def df_mock() -> pl.DataFrame:
     """Simple test DataFrame with multiple frequency columns."""
     return pl.DataFrame(
         {
-            "word": ["the", "cat", "dog", "ran", "fast"],
+            TOKEN: ["the", "cat", "dog", "ran", "fast"],
             "freq1": [100, 50, 30, 20, 10],
             "freq2": [90, 60, 25, 18, 15],
             "freq3": [85, 70, 20, 15, 20],
@@ -28,7 +28,7 @@ def df_mock() -> pl.DataFrame:
 @pytest.fixture
 def catalog(df_mock) -> Catalog:
     """Pre-initialized Catalog for testing."""
-    return Catalog(df_mock, token_col="word", corpora=["freq1", "freq2", "freq3"])
+    return Catalog(df_mock, token_col=TOKEN, corpora=["freq1", "freq2", "freq3"])
 
 
 # ============================================================================
@@ -104,23 +104,22 @@ class TestCatalogProperties:
         assert isinstance(df1, pl.DataFrame)
         assert not isinstance(df1, pl.LazyFrame)
 
-        # All original columns present (plus normalized versions)
+        # All original columns present
         for col in df_mock.columns:
             assert col in df1.columns
 
         # Data integrity for original columns
-        assert_frame_equal(df1.select(df_mock.columns), df_mock)
+        assert_frame_equal(df1.select(df_mock.columns), df_mock, check_row_order=False)
 
         # Multiple accesses return equivalent data
         df2 = catalog.df
-        assert_frame_equal(df1, df2)
+        assert_frame_equal(df1, df2, check_row_order=False)
 
-    def test_property_injection(self, df_mock) -> None:
-        """Test that comparisons use catalog's token column and normalization suffix."""
-        df_renamed = df_mock.rename({"word": "token"})
+    def test_comparison_result_has_token_and_normalized_columns(self, df_mock) -> None:
+        """A comparison result names its token column `token` and has normalized frequencies."""
         catalog = Catalog(
-            df_renamed,
-            token_col="token",
+            df_mock,
+            token_col=TOKEN,
             corpora=["freq1", "freq2"],
         )
 
@@ -128,37 +127,10 @@ class TestCatalogProperties:
             comp("freq1", "freq2").score.proportion().alias("test_injection")
         )
 
-        # Verify the catalog's DataFrame has both raw and normalized columns
-        df = catalog_new.df
-        assert "token" in df.columns
-        assert "freq1__wl_normed" in df.columns
-        assert "freq2__wl_normed" in df.columns
-
-        # Verify the comparison result uses the catalog's token and normalization suffix
         result_df = catalog_new.comparisons["test_injection"].df
         assert "token" in result_df.columns
         assert "freq1__wl_normed" in result_df.columns
         assert "freq2__wl_normed" in result_df.columns
-
-    def test_comparisons_normalize_an_unnormalized_catalog(self, df_mock) -> None:
-        """
-        A comparison normalizes the frequencies it scores with, so `normalize=False` only opts out
-        of normalizing the catalog itself.
-        """
-        catalog = Catalog.from_polars(
-            df_mock, token_col="word", corpora=["freq1", "freq2"], normalize=False
-        ).with_comparisons(
-            comp("freq1", "freq2").score.frequency().alias("raw"),
-            comp("freq1", "freq2").score.proportion().alias("normalized"),
-        )
-
-        assert "freq1__wl_normed" not in catalog.df.columns
-
-        raw = catalog.comparisons["raw"].df[SCORE_COL]
-        normalized = catalog.comparisons["normalized"].df[SCORE_COL]
-
-        assert normalized.abs().max() < 1
-        assert raw.abs().max() > 1
 
 
 # ============================================================================
@@ -172,7 +144,7 @@ class TestIntegration:
     def test_full_workflow(self, df_mock) -> None:
         """Test complete workflow: create catalog -> add comparisons -> access results."""
         # 1. Create catalog
-        catalog = Catalog(df_mock, token_col="word", corpora=["freq1", "freq2", "freq3"])
+        catalog = Catalog(df_mock, token_col=TOKEN, corpora=["freq1", "freq2", "freq3"])
 
         # 2. Add comparisons
         catalog_new = catalog.with_comparisons(
@@ -195,7 +167,7 @@ class TestIntegration:
         assert RANK_COL in df2.columns
 
         # 6. Verify original data is preserved in the catalog itself
-        assert_frame_equal(catalog_new.df.select(df_mock.columns), df_mock)
+        assert_frame_equal(catalog_new.df.select(df_mock.columns), df_mock, check_row_order=False)
 
         # 7. Verify plotting works end-to-end
         chart = catalog_new.plot.bar("1vs2")
@@ -203,7 +175,7 @@ class TestIntegration:
 
     def test_workflow_with_jsd(self, df_mock) -> None:
         """Test workflow with Jensen-Shannon divergence scoring."""
-        catalog = Catalog(df_mock, token_col="word", corpora=["freq1", "freq2"])
+        catalog = Catalog(df_mock, token_col=TOKEN, corpora=["freq1", "freq2"])
 
         catalog_new = catalog.with_comparisons(
             comp("freq1", "freq2").score.jensen_shannon_divergence().alias("jsd")
@@ -223,7 +195,7 @@ class TestIntegration:
 
     def test_workflow_chained(self, df_mock) -> None:
         """Test workflow with chained comparison additions."""
-        cl = Catalog(df_mock, token_col="word", corpora=["freq1", "freq2", "freq3"])
+        cl = Catalog(df_mock, token_col=TOKEN, corpora=["freq1", "freq2", "freq3"])
 
         catalog_new = (
             cl.with_comparisons(comp("freq1", "freq2").score.proportion().alias("1vs2"))

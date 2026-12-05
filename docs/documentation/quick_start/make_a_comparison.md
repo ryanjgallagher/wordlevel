@@ -15,8 +15,6 @@ A collection of documents is known as a [corpus](../concepts/corpora_and_catalog
 
 The `Catalog` stores the corpora together as a dataframe. There is one row per token, and one column per corpus, where the entry is the number of times that token appeared in that corpus. For example, the word "the" was used 9,559 times in speeches by Roosevelt.
 
-Columns with the suffix `__wl_normed` contain the normalized frequencies of the tokens in each corpus, such that all of the frequency values within a corpus sum to 1.
-
 ```python exec="true" session="make_a_comparison"
 --8<-- "snippets/quick_start/make_a_comparison.py:display_config"
 ```

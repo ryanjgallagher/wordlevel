@@ -21,6 +21,7 @@ from wordlevel.catalog.constructors import (
     from_wl_dataset,
 )
 from wordlevel.comparison.comparison import Comparison, ComparisonExpr
+from wordlevel.constants import TOKEN
 from wordlevel.corpus.corpus import Corpus
 from wordlevel.datasets.dataset import Dataset
 from wordlevel.frames import is_dataframe
@@ -114,9 +115,8 @@ class Catalog:
         Initializes the catalog given the core `CatalogData`.
         """
         self._df = data.df
-        self._token_col = data.token_col
         self._freq_cols = set(data.freq_cols)
-        self._normalization_suffix = data.normalization_suffix
+        self._corpora = data.corpora
         self._comparisons = data.comparisons
 
     @classmethod
@@ -147,7 +147,6 @@ class Catalog:
         df: pl.DataFrame | pl.LazyFrame,
         token_col: str,
         corpora: Collection[str],
-        normalize: bool = True,
     ) -> Catalog:
         """
         Creates a `Catalog` of corpora from a Polars dataframe.
@@ -165,9 +164,6 @@ class Catalog:
                 The column that contains the tokens (words, subwords, n-grams, etc.)
             corpora:
                 The columns that include the token frequencies for each corpus
-            normalize:
-                Whether to normalize the corpus frequencies for each corpus so that they are in the
-                range $[0, 1]$ and sum to 1. The original corpus frequencies will be preserved
 
         Returns:
             A `Catalog` of corpora representing the provided tokens and frequencies
@@ -176,12 +172,12 @@ class Catalog:
             KeyError: If `token_col` is not a column in `df`.
             KeyError: If any column in `corpora` is not a column in `df`.
             ValueError: If fewer than two columns are provided in `corpora`.
+            TypeError: If any column in `corpora` does not have an integer dtype.
         """
         init_data = from_polars(
             df=df,
             token_col=token_col,
             freq_cols=corpora,
-            normalize=normalize,
         )
 
         return cls(data=init_data)
@@ -192,7 +188,6 @@ class Catalog:
         df: IntoFrame,
         token_col: str,
         corpora: Collection[str],
-        normalize: bool = True,
     ) -> Catalog:
         """
         Creates a `Catalog` of corpora from any dataframe supported by Narwhals.
@@ -219,9 +214,6 @@ class Catalog:
                 The column that contains the tokens (words, subwords, n-grams, etc.)
             corpora:
                 The columns that include the token frequencies for each corpus
-            normalize:
-                Whether to normalize the corpus frequencies for each corpus so that they are in the
-                range $[0, 1]$ and sum to 1. The original corpus frequencies will be preserved
 
         Returns:
             A `Catalog` of corpora representing the provided tokens and frequencies
@@ -231,12 +223,12 @@ class Catalog:
             KeyError: If `token_col` is not a column in `df`.
             KeyError: If any column in `corpora` is not a column in `df`.
             ValueError: If fewer than two columns are provided in `corpora`.
+            TypeError: If any column in `corpora` does not have an integer dtype.
         """
         init_data = from_dataframe(
             df=df,
             token_col=token_col,
             freq_cols=corpora,
-            normalize=normalize,
         )
 
         return cls(data=init_data)
@@ -271,6 +263,7 @@ class Catalog:
             ValueError: If `freqs` and `corpora` have different lengths.
             ValueError: If fewer than two corpora are provided in `freqs`.
             ValueError: If any corpus in `freqs` has no token frequencies.
+            TypeError: If any frequency in `freqs` is not an integer.
         """
         init_data = from_list_of_freqs(freqs=freqs, corpora=corpora)
 
@@ -297,6 +290,7 @@ class Catalog:
         Raises:
             ValueError: If fewer than two corpora are provided in `freqs`.
             ValueError: If any corpus in `freqs` has no token frequencies.
+            TypeError: If any frequency in `freqs` is not an integer.
         """
         init_data = from_dict_of_freqs(freqs=freqs)
 
@@ -350,6 +344,13 @@ class Catalog:
         return cls(data=init_data)
 
     @property
+    def corpora(self) -> Mapping[str, Corpus]:
+        """
+        Corpora in the catalog, keyed by name.
+        """
+        return MappingProxyType(self._corpora)
+
+    @property
     def comparisons(self) -> Mapping[str, Comparison]:
         """
         Comparisons made between corpora in the catalog, keyed by each comparison's alias.
@@ -368,7 +369,7 @@ class Catalog:
         """
         Namespace for plotting methods. See [available plots](plot/index.md).
         """
-        return Plotter(self.comparisons, self._token_col)
+        return Plotter(self.comparisons, TOKEN)
 
     def with_comparisons(self, *exprs: ComparisonExpr) -> Catalog:
         """
@@ -395,7 +396,7 @@ class Catalog:
             result = Comparison.from_expr(
                 expr,
                 self._df,
-                token_col=self._token_col,
+                token_col=TOKEN,
             )
             catalog._comparisons[result.alias] = result
 
