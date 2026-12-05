@@ -7,9 +7,15 @@ import pytest
 from polars.testing import assert_frame_equal
 
 from wordlevel.catalog.catalog import Catalog
-from wordlevel.catalog.constructors import CatalogData, _normalize_frequency_columns
+from wordlevel.catalog.constructors import (
+    CatalogData,
+    _normalize_frequency_columns,
+    from_corpora,
+    from_polars,
+)
 from wordlevel.comparison.comparison import Comparison
 from wordlevel.constants import NORMALIZATION_SUFFIX, TOKEN
+from wordlevel.corpus.corpus import Corpus
 from wordlevel.datasets.dataset import Dataset
 
 
@@ -507,6 +513,60 @@ class TestConstructorMutation:
         assert cl_new._comparisons == original_comparisons
         assert "new_comparison" not in cl_new._comparisons
         assert "new_comparison" in cl_original._comparisons
+
+
+class TestFromCorpora:
+    def test_matches_wide_frame_with_missing_token(self):
+        corpora = [
+            Corpus({"hi": 1, "hey": 2}).alias("a"),
+            Corpus({"hi": 3, "bye": 4}).alias("b"),
+        ]
+        df_wide = pl.DataFrame({TOKEN: ["hi", "hey", "bye"], "a": [1, 2, None], "b": [3, None, 4]})
+
+        data = from_corpora(corpora=corpora)
+        expected = from_polars(df=df_wide, token_col=TOKEN, freq_cols=["a", "b"], normalize=True)
+
+        assert data.freq_cols == expected.freq_cols
+        assert_frame_equal(data.df.collect(), expected.df.collect(), check_row_order=False)
+
+    def test_unnamed_corpora_named_by_position(self):
+        corpora = [Corpus({"hi": 1}).alias("a"), Corpus({"hi": 2})]
+
+        data = from_corpora(corpora=corpora)
+
+        assert data.freq_cols == ["a", "corpus2"]
+
+    def test_builds_without_collecting(self):
+        runs: list[int] = []
+
+        def count_run(df: pl.DataFrame) -> pl.DataFrame:
+            runs.append(1)
+            return df
+
+        lf = pl.LazyFrame({"word": ["hi"], "count": [1]}).map_batches(count_run)
+        corpora = [
+            Corpus.from_polars(lf, token_col="word", freq_col="count"),
+            Corpus({"hi": 2}),
+        ]
+
+        from_corpora(corpora=corpora)
+
+        assert len(runs) == 0
+
+    @pytest.mark.parametrize("constructor", [Catalog, Catalog.from_corpora])
+    def test_catalog_from_corpora(self, constructor):
+        corpora = [Corpus({"hi": 1}).alias("a"), Corpus({"hi": 2}).alias("b")]
+
+        catalog = constructor(corpora)
+
+        assert catalog._freq_cols == {"a", "b"}
+
+    def test_catalog_ignores_corpora_arg_for_corpora(self):
+        corpora = [Corpus({"hi": 1}).alias("a"), Corpus({"hi": 2}).alias("b")]
+
+        catalog = Catalog(corpora, corpora=["x", "y"])
+
+        assert catalog._freq_cols == {"a", "b"}
 
 
 @pytest.mark.parametrize("normalization_suffix", ["suffix1", "suffix2"])

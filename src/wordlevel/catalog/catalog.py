@@ -6,12 +6,14 @@ from types import MappingProxyType
 
 import polars as pl
 from narwhals.typing import IntoFrame
+from typing_extensions import TypeIs
 
 from wordlevel.catalog.constructors import (
     CatalogData,
     DictOfFreqs,
     ListOfFreqs,
     from_catalog,
+    from_corpora,
     from_dataframe,
     from_dict_of_freqs,
     from_list_of_freqs,
@@ -19,6 +21,7 @@ from wordlevel.catalog.constructors import (
     from_wl_dataset,
 )
 from wordlevel.comparison.comparison import Comparison, ComparisonExpr
+from wordlevel.corpus.corpus import Corpus
 from wordlevel.datasets.dataset import Dataset
 from wordlevel.frames import is_dataframe
 from wordlevel.plots.plotter import Plotter
@@ -35,9 +38,9 @@ class Catalog:
             The corpora token-frequency data. Accepts a Polars DataFrame or LazyFrame, a dataframe
             from any other backend supported by Narwhals,
             [`ListOfFreqs`][wordlevel.catalog.constructors.ListOfFreqs],
-            [`DictOfFreqs`][wordlevel.catalog.constructors.DictOfFreqs], or an existing
-            `Catalog`. The class will attempt to infer the structure of the data and use the
-            appropriate constructor.
+            [`DictOfFreqs`][wordlevel.catalog.constructors.DictOfFreqs], a sequence of `Corpus`
+            objects, or an existing `Catalog`. The class will attempt to infer the structure of the
+            data and use the appropriate constructor.
         token_col:
             If the `data` is a dataframe, the column that contains the tokens (words, subwords,
             n-grams, etc.). Ignored otherwise
@@ -45,10 +48,12 @@ class Catalog:
             If the `data` is a [`ListOfFreqs`][wordlevel.catalog.constructors.ListOfFreqs], the
             names of the corpora, listed in the same order as `data`. If not provided, will default
             to `corpus1`, `corpus2`, etc. If the `data` is a dataframe, the names of the columns
-            containing token frequencies, which must be provided. Ignored otherwise
+            containing token frequencies, which must be provided. Ignored otherwise, including when
+            `data` is a sequence of `Corpus` objects
 
     Raises:
         TypeError: If `data` is not one of the supported types.
+        TypeError: If `data` is a sequence that mixes `Corpus` objects with other types.
     """
 
     def __init__(
@@ -60,6 +65,7 @@ class Catalog:
         | CatalogData
         | DictOfFreqs
         | ListOfFreqs
+        | Sequence[Corpus]
         | Dataset,
         token_col: str | None = None,
         corpora: Sequence[str] | None = None,
@@ -92,7 +98,11 @@ class Catalog:
             )
         elif isinstance(data, Mapping):
             init_data = from_dict_of_freqs(freqs=data)
+        elif _is_corpora(data):
+            init_data = from_corpora(corpora=data)
         elif isinstance(data, Sequence):
+            if any(isinstance(item, Corpus) for item in data):
+                raise TypeError("A sequence that contains a `Corpus` must contain only corpora")
             init_data = from_list_of_freqs(freqs=data, corpora=corpora)
         else:
             raise TypeError(f"Input type not supported: {type(data)}")
@@ -293,6 +303,31 @@ class Catalog:
         return cls(data=init_data)
 
     @classmethod
+    def from_corpora(cls, corpora: Sequence[Corpus]) -> Catalog:
+        """
+        Creates a `Catalog` from a sequence of corpora.
+
+        Each corpus is named by its own name. A corpus without a name is named by its position in
+        `corpora`: `corpus1`, `corpus2`, etc. A token that is missing from a corpus has a frequency
+        of 0 in it.
+
+        Args:
+            corpora:
+                The `Corpus` objects to include in the catalog
+
+        Returns:
+            A `Catalog` of the provided corpora
+
+        Raises:
+            ValueError: If fewer than two corpora are provided in `corpora`.
+            ValueError: If a corpus name is reserved: `token`, or any name containing `__wl_`.
+            ValueError: If two corpora have the same name.
+        """
+        init_data = from_corpora(corpora=corpora)
+
+        return cls(data=init_data)
+
+    @classmethod
     def from_dataset(cls, data: Dataset, corpora: Collection[str] | None = None) -> Catalog:
         """
         Creates a `Catalog` from a WordLevel pre-made dataset.
@@ -365,3 +400,8 @@ class Catalog:
             catalog._comparisons[result.alias] = result
 
         return catalog
+
+
+def _is_corpora(data: object) -> TypeIs[Sequence[Corpus]]:
+    """Whether `data` is a sequence of only `Corpus` objects"""
+    return isinstance(data, Sequence) and all(isinstance(item, Corpus) for item in data)
