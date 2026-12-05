@@ -9,10 +9,9 @@ import polars.selectors as cs
 from narwhals.typing import IntoFrame
 from polars import col
 
-from wordlevel.constants import FREQ_COL, NORMALIZATION_SUFFIX, TOKEN
+from wordlevel.constants import FREQ_COL, TOKEN
 from wordlevel.datasets.dataset import Dataset
 from wordlevel.frames import to_polars
-from wordlevel.utils import normalize_freqs
 
 
 if TYPE_CHECKING:
@@ -31,16 +30,12 @@ class CatalogData:
             DataFrame representing the frequencies of tokens in the corpora in the catalog.
         freq_cols:
             The columns in `df` that include the token frequencies for each corpus
-        normalization_suffix:
-            The suffix used on the `freq_cols` to indicate their normalized forms where all
-            frequencies are in the range $[0, 1]$ and sum to 1
         comparisons:
             Comparisons made between corpora in the catalog, keyed by each comparison's alias
     """
 
     df: pl.LazyFrame
     freq_cols: Collection[str]
-    normalization_suffix: str
     comparisons: dict[str, Comparison]
 
 
@@ -89,7 +84,6 @@ def from_catalog(catalog: Catalog) -> CatalogData:
     return CatalogData(
         df=catalog._df.clone().lazy(),
         freq_cols=catalog._freq_cols,
-        normalization_suffix=catalog._normalization_suffix,
         comparisons=catalog._comparisons.copy(),
     )
 
@@ -98,7 +92,6 @@ def from_polars(
     df: pl.DataFrame | pl.LazyFrame,
     token_col: str,
     freq_cols: Collection[str],
-    normalize: bool = True,
 ) -> CatalogData:
     """
     Creates the data for a new catalog from a Polars dataframe.
@@ -111,9 +104,6 @@ def from_polars(
             The column that contains the tokens (words, subwords, n-grams, etc.)
         freq_cols:
             The columns that include the token frequencies for each corpus
-        normalize:
-            Whether to normalize the corpus frequencies for each corpus so that they are in the
-            range $[0, 1]$ and sum to 1. The original corpus frequencies will be preserved
 
     Returns:
         The `CatalogData` needed to initialize a new catalog
@@ -153,20 +143,9 @@ def from_polars(
         .with_columns((cs.by_name(deduped_freq_cols) & cs.integer()).cast(pl.Int64))
     )
 
-    if normalize:
-        lf = _normalize_frequency_columns(
-            lf,
-            freq_cols=deduped_freq_cols,
-            normalization_suffix=NORMALIZATION_SUFFIX,
-        )
-        normalization_suffix = NORMALIZATION_SUFFIX
-    else:
-        normalization_suffix = ""
-
     return CatalogData(
         df=lf,
         freq_cols=deduped_freq_cols,
-        normalization_suffix=normalization_suffix,
         comparisons={},
     )
 
@@ -175,7 +154,6 @@ def from_dataframe(
     df: IntoFrame,
     token_col: str,
     freq_cols: Collection[str],
-    normalize: bool = True,
 ) -> CatalogData:
     """
     Creates the data for a new catalog from any dataframe supported by Narwhals.
@@ -192,9 +170,6 @@ def from_dataframe(
             The column that contains the tokens (words, subwords, n-grams, etc.)
         freq_cols:
             The columns that include the token frequencies for each corpus
-        normalize:
-            Whether to normalize the corpus frequencies for each corpus so that they are in the
-            range $[0, 1]$ and sum to 1. The original corpus frequencies will be preserved
 
     Returns:
         The `CatalogData` needed to initialize a new catalog
@@ -209,7 +184,6 @@ def from_dataframe(
         df=to_polars(df),
         token_col=token_col,
         freq_cols=freq_cols,
-        normalize=normalize,
     )
 
 
@@ -394,21 +368,3 @@ def _from_freqs(
         token_col=token,
         freq_cols=freq_cols,
     )
-
-
-def _normalize_frequency_columns(
-    df: pl.LazyFrame,
-    freq_cols: Collection[str],
-    normalization_suffix: str = NORMALIZATION_SUFFIX,
-) -> pl.LazyFrame:
-    """
-    Normalizes columns in a dataframe so all values are in the range $[0, 1]$ and sum to 1. The
-    normalized columns are named using a `normalization_suffix`, appended to the original column
-    names.
-    """
-    normed_cols = [
-        normalize_freqs(col(freq_col)).alias(f"{freq_col}{normalization_suffix}")
-        for freq_col in freq_cols
-    ]
-
-    return df.with_columns(*normed_cols)

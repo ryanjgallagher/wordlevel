@@ -116,7 +116,6 @@ class Catalog:
         """
         self._df = data.df
         self._freq_cols = set(data.freq_cols)
-        self._normalization_suffix = data.normalization_suffix
         self._comparisons = data.comparisons
 
     @classmethod
@@ -147,7 +146,6 @@ class Catalog:
         df: pl.DataFrame | pl.LazyFrame,
         token_col: str,
         corpora: Collection[str],
-        normalize: bool = True,
     ) -> Catalog:
         """
         Creates a `Catalog` of corpora from a Polars dataframe.
@@ -165,9 +163,6 @@ class Catalog:
                 The column that contains the tokens (words, subwords, n-grams, etc.)
             corpora:
                 The columns that include the token frequencies for each corpus
-            normalize:
-                Whether to normalize the corpus frequencies for each corpus so that they are in the
-                range $[0, 1]$ and sum to 1. The original corpus frequencies will be preserved
 
         Returns:
             A `Catalog` of corpora representing the provided tokens and frequencies
@@ -181,7 +176,6 @@ class Catalog:
             df=df,
             token_col=token_col,
             freq_cols=corpora,
-            normalize=normalize,
         )
 
         return cls(data=init_data)
@@ -192,7 +186,6 @@ class Catalog:
         df: IntoFrame,
         token_col: str,
         corpora: Collection[str],
-        normalize: bool = True,
     ) -> Catalog:
         """
         Creates a `Catalog` of corpora from any dataframe supported by Narwhals.
@@ -219,9 +212,6 @@ class Catalog:
                 The column that contains the tokens (words, subwords, n-grams, etc.)
             corpora:
                 The columns that include the token frequencies for each corpus
-            normalize:
-                Whether to normalize the corpus frequencies for each corpus so that they are in the
-                range $[0, 1]$ and sum to 1. The original corpus frequencies will be preserved
 
         Returns:
             A `Catalog` of corpora representing the provided tokens and frequencies
@@ -236,7 +226,6 @@ class Catalog:
             df=df,
             token_col=token_col,
             freq_cols=corpora,
-            normalize=normalize,
         )
 
         return cls(data=init_data)

@@ -9,12 +9,11 @@ from polars.testing import assert_frame_equal
 from wordlevel.catalog.catalog import Catalog
 from wordlevel.catalog.constructors import (
     CatalogData,
-    _normalize_frequency_columns,
     from_corpora,
     from_polars,
 )
 from wordlevel.comparison.comparison import Comparison
-from wordlevel.constants import NORMALIZATION_SUFFIX, TOKEN
+from wordlevel.constants import TOKEN
 from wordlevel.corpus.corpus import Corpus
 from wordlevel.datasets.dataset import Dataset
 
@@ -22,11 +21,6 @@ from wordlevel.datasets.dataset import Dataset
 @pytest.fixture
 def token_col() -> str:
     return "word"
-
-
-@pytest.fixture
-def norm_suffix() -> str:
-    return "_normed"
 
 
 @pytest.fixture
@@ -92,11 +86,10 @@ def mock_comparison_result(df_mock, freq_cols) -> Comparison:
 
 
 @pytest.fixture
-def mock_catalog_data(df_mock, mock_comparison_result, freq_cols, norm_suffix) -> CatalogData:
+def mock_catalog_data(df_mock, mock_comparison_result, freq_cols) -> CatalogData:
     return CatalogData(
         df=df_mock,
         freq_cols=freq_cols,
-        normalization_suffix=norm_suffix,
         comparisons={"comparison": mock_comparison_result},
     )
 
@@ -107,7 +100,6 @@ class TestConstructors:
         df_mock,
         mock_comparison_result,
         mock_catalog_data,
-        norm_suffix,
         freq_cols,
     ):
         """
@@ -116,8 +108,6 @@ class TestConstructors:
         by constructors
         """
         catalog = Catalog(mock_catalog_data)
-
-        assert catalog._normalization_suffix == norm_suffix
 
         assert sorted(catalog._freq_cols) == sorted(freq_cols)
         assert catalog._comparisons == {"comparison": mock_comparison_result}
@@ -134,7 +124,6 @@ class TestConstructors:
         assert cl_original is not cl_new
 
         # Check the classes hold the same data
-        assert cl_original._normalization_suffix == cl_new._normalization_suffix
         assert sorted(cl_original._freq_cols) == sorted(cl_new._freq_cols)
 
         assert cl_original._comparisons == cl_new._comparisons
@@ -147,17 +136,9 @@ class TestConstructors:
         assert cl_original._df is not cl_new._df
 
     @pytest.mark.parametrize("constructor", [Catalog, Catalog.from_polars])
-    @pytest.mark.parametrize("normalize", [False, True])
-    def test_from_polars(self, df_mock, token_col, freq_cols, constructor, normalize):
+    def test_from_polars(self, df_mock, token_col, freq_cols, constructor):
         """Test initialization from a dataframe via the from_polars classmethod."""
-        # We only expose the `normalize` parameter in the `from_polars` constructor
-        params = {"token_col": token_col, "corpora": freq_cols}
-        if constructor is Catalog:
-            params = params | {"data": df_mock}
-        if constructor is not Catalog:
-            params = params | {"df": df_mock, "normalize": normalize}
-
-        catalog = constructor(**params)
+        catalog = constructor(df_mock, token_col=token_col, corpora=freq_cols)
 
         assert isinstance(catalog, Catalog)
 
@@ -172,15 +153,6 @@ class TestConstructors:
             check_column_order=False,
         )
         assert catalog._df is not df_mock
-
-        # If using `from_polars` constructor and `normalize`
-        if normalize and (constructor is not Catalog):
-            assert catalog._normalization_suffix == NORMALIZATION_SUFFIX
-            for norm_freq_col in [f"{freq_col}{NORMALIZATION_SUFFIX}" for freq_col in freq_cols]:
-                assert norm_freq_col in catalog._df.collect_schema()
-        # If using `from_polars` constructor and not `normalize`
-        elif constructor is not Catalog:
-            assert catalog._normalization_suffix == ""
 
     @pytest.mark.parametrize("constructor", [Catalog, Catalog.from_polars])
     def test_from_polars_narrows_to_freq_cols(self, df_mock, token_col, freq_cols, constructor):
@@ -313,15 +285,8 @@ class TestConstructors:
         all_words = set().union(*[f.keys() for f in freqs])
         assert set(catalog.df[TOKEN].to_list()) == all_words
 
-        # Normalization is always applied for the freq constructors
-        assert catalog._normalization_suffix == NORMALIZATION_SUFFIX
-        normed_freq_cols = [f"{freq_col}{NORMALIZATION_SUFFIX}" for freq_col in expected_corpora]
-        for normed_freq_col in normed_freq_cols:
-            assert normed_freq_col in catalog._df.collect_schema()
-
-        # Check no nulls in any frequency or normed frequency columns
-        cols_to_check = list(expected_corpora) + normed_freq_cols
-        null_counts = catalog._df.select(pl.col(*cols_to_check).is_null().any()).collect().row(0)
+        # Check no nulls in any frequency columns
+        null_counts = catalog._df.select(pl.col(*expected_corpora).is_null().any()).collect().row(0)
         assert not any(null_counts)
 
     @pytest.mark.parametrize("constructor", [Catalog, Catalog.from_dict_of_freqs])
@@ -343,15 +308,8 @@ class TestConstructors:
         all_words = set().union(*[f.keys() for f in freqs.values()])
         assert set(catalog.df[TOKEN].to_list()) == all_words
 
-        # Normalization is always applied for the freq constructors
-        assert catalog._normalization_suffix == NORMALIZATION_SUFFIX
-        normed_freq_cols = [f"{freq_col}{NORMALIZATION_SUFFIX}" for freq_col in corpora_names]
-        for normed_freq_col in normed_freq_cols:
-            assert normed_freq_col in catalog._df.collect_schema()
-
-        # Check no nulls in any frequency or normed frequency columns
-        cols_to_check = list(corpora_names) + normed_freq_cols
-        null_counts = catalog._df.select(pl.col(*cols_to_check).is_null().any()).collect().row(0)
+        # Check no nulls in any frequency columns
+        null_counts = catalog._df.select(pl.col(*corpora_names).is_null().any()).collect().row(0)
         assert not any(null_counts)
 
     @pytest.mark.parametrize("constructor", [Catalog, Catalog.from_dataset])
@@ -375,15 +333,8 @@ class TestConstructors:
         # Tokens from the dataset are preserved
         assert catalog.df.height > 0
 
-        # Normalization is always applied for the dataset constructor
-        assert catalog._normalization_suffix == NORMALIZATION_SUFFIX
-        normed_freq_cols = [f"{corpus}{NORMALIZATION_SUFFIX}" for corpus in expected_corpora]
-        for normed_freq_col in normed_freq_cols:
-            assert normed_freq_col in catalog._df.collect_schema()
-
-        # Check no nulls in any frequency or normed frequency columns
-        cols_to_check = list(expected_corpora) + normed_freq_cols
-        null_counts = catalog._df.select(pl.col(*cols_to_check).is_null().any()).collect().row(0)
+        # Check no nulls in any frequency columns
+        null_counts = catalog._df.select(pl.col(*expected_corpora).is_null().any()).collect().row(0)
         assert not any(null_counts)
 
 
@@ -508,7 +459,7 @@ class TestFromCorpora:
         df_wide = pl.DataFrame({TOKEN: ["hi", "hey", "bye"], "a": [1, 2, None], "b": [3, None, 4]})
 
         data = from_corpora(corpora=corpora)
-        expected = from_polars(df=df_wide, token_col=TOKEN, freq_cols=["a", "b"], normalize=True)
+        expected = from_polars(df=df_wide, token_col=TOKEN, freq_cols=["a", "b"])
 
         assert data.freq_cols == expected.freq_cols
         assert_frame_equal(data.df.collect(), expected.df.collect(), check_row_order=False)
@@ -551,24 +502,3 @@ class TestFromCorpora:
         catalog = Catalog(corpora, corpora=["x", "y"])
 
         assert catalog._freq_cols == {"a", "b"}
-
-
-@pytest.mark.parametrize("normalization_suffix", ["suffix1", "suffix2"])
-def test_normalize_frequency_columns(normalization_suffix):
-    df_input = pl.DataFrame(
-        {
-            "token": ["a", "b", "c", "d"],
-            "freqs1": [1, 1, 1, 1],
-            "freqs2": [2, 3, 1, 4],
-        }
-    )
-    df_expected = df_input.with_columns(
-        pl.Series(f"freqs1{normalization_suffix}", [0.25, 0.25, 0.25, 0.25]),
-        pl.Series(f"freqs2{normalization_suffix}", [0.2, 0.3, 0.1, 0.4]),
-    )
-
-    df_actual = _normalize_frequency_columns(
-        df_input.lazy(), freq_cols=["freqs1", "freqs2"], normalization_suffix=normalization_suffix
-    ).collect()
-
-    assert_frame_equal(df_actual, df_expected, check_column_order=False, check_row_order=False)

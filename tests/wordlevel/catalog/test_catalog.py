@@ -104,7 +104,7 @@ class TestCatalogProperties:
         assert isinstance(df1, pl.DataFrame)
         assert not isinstance(df1, pl.LazyFrame)
 
-        # All original columns present (plus normalized versions)
+        # All original columns present
         for col in df_mock.columns:
             assert col in df1.columns
 
@@ -115,8 +115,8 @@ class TestCatalogProperties:
         df2 = catalog.df
         assert_frame_equal(df1, df2)
 
-    def test_property_injection(self, df_mock) -> None:
-        """Test that comparisons use catalog's token column and normalization suffix."""
+    def test_comparison_result_has_token_and_normalized_columns(self, df_mock) -> None:
+        """A comparison result names its token column `token` and has normalized frequencies."""
         catalog = Catalog(
             df_mock,
             token_col=TOKEN,
@@ -127,37 +127,10 @@ class TestCatalogProperties:
             comp("freq1", "freq2").score.proportion().alias("test_injection")
         )
 
-        # Verify the catalog's DataFrame has both raw and normalized columns
-        df = catalog_new.df
-        assert "token" in df.columns
-        assert "freq1__wl_normed" in df.columns
-        assert "freq2__wl_normed" in df.columns
-
-        # Verify the comparison result uses the catalog's token and normalization suffix
         result_df = catalog_new.comparisons["test_injection"].df
         assert "token" in result_df.columns
         assert "freq1__wl_normed" in result_df.columns
         assert "freq2__wl_normed" in result_df.columns
-
-    def test_comparisons_normalize_an_unnormalized_catalog(self, df_mock) -> None:
-        """
-        A comparison normalizes the frequencies it scores with, so `normalize=False` only opts out
-        of normalizing the catalog itself.
-        """
-        catalog = Catalog.from_polars(
-            df_mock, token_col=TOKEN, corpora=["freq1", "freq2"], normalize=False
-        ).with_comparisons(
-            comp("freq1", "freq2").score.frequency().alias("raw"),
-            comp("freq1", "freq2").score.proportion().alias("normalized"),
-        )
-
-        assert "freq1__wl_normed" not in catalog.df.columns
-
-        raw = catalog.comparisons["raw"].df[SCORE_COL]
-        normalized = catalog.comparisons["normalized"].df[SCORE_COL]
-
-        assert normalized.abs().max() < 1
-        assert raw.abs().max() > 1
 
 
 # ============================================================================
