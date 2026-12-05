@@ -9,7 +9,7 @@ import polars.selectors as cs
 from narwhals.typing import IntoFrame
 from polars import col
 
-from wordlevel.constants import NORMALIZATION_SUFFIX, TOKEN
+from wordlevel.constants import FREQ_COL, NORMALIZATION_SUFFIX, TOKEN
 from wordlevel.datasets.dataset import Dataset
 from wordlevel.frames import to_polars
 from wordlevel.utils import normalize_freqs
@@ -18,6 +18,7 @@ from wordlevel.utils import normalize_freqs
 if TYPE_CHECKING:
     from wordlevel.catalog.catalog import Catalog
     from wordlevel.comparison.comparison import Comparison
+    from wordlevel.corpus.corpus import Corpus
 
 
 @dataclass
@@ -266,7 +267,7 @@ def from_list_of_freqs(
         ValueError: If any corpus in `freqs` has no token frequencies.
     """
     if corpora is None:
-        corpora = [f"corpus{n}" for n in range(1, len(freqs) + 1)]
+        corpora = [_default_corpus_name(n) for n in range(1, len(freqs) + 1)]
     else:
         n_freqs = len(freqs)
         n_corpora = len(corpora)
@@ -309,6 +310,56 @@ def from_dict_of_freqs(
         freqs=freqs.items(),
         token=TOKEN,
     )
+
+
+def from_corpora(corpora: Sequence[Corpus]) -> CatalogData:
+    """
+    Creates the data for a new catalog from a sequence of corpora.
+
+    Each corpus's corpus-level token frequencies become one frequency column of the catalog, and a
+    token that is missing from a corpus has a frequency of 0 in it.
+
+    Args:
+        corpora:
+            The corpora to include in the catalog. A corpus without a name is named by its position
+            in `corpora`: `corpus1`, `corpus2`, etc.
+
+    Returns:
+        The `CatalogData` needed to initialize a new catalog
+
+    Raises:
+        ValueError: If fewer than two corpora are provided in `corpora`.
+        ValueError: If a corpus name is reserved: `token`, or any name containing `__wl_`.
+        ValueError: If two corpora have the same name.
+    """
+    if len(corpora) < 2:
+        raise ValueError("At least two frequency sets (corpora) need to be provided")
+
+    names = [
+        _default_corpus_name(n) if corpus.name is None else corpus.name
+        for n, corpus in enumerate(corpora, start=1)
+    ]
+
+    seen_names: set[str] = set()
+    for name in names:
+        if name == TOKEN or "__wl_" in name:
+            raise ValueError(f"`{name}` is a reserved name and cannot be used to name a corpus")
+        if name in seen_names:
+            raise ValueError(f"Corpus names must be unique, but `{name}` is used more than once")
+
+        seen_names.add(name)
+
+    lf = pl.LazyFrame(schema={TOKEN: pl.String})
+    for name, corpus in zip(names, corpora):
+        lf_corpus = corpus._lf_corpus_freqs.rename({FREQ_COL: name})
+        lf = lf.join(lf_corpus, on=TOKEN, how="full", coalesce=True)
+
+    return from_polars(df=lf, token_col=TOKEN, freq_cols=names)
+
+
+def _default_corpus_name(n: int) -> str:
+    """The name of the `n`th corpus (1-indexed) when the user does not provide one"""
+    return f"corpus{n}"
 
 
 def _from_freqs(
