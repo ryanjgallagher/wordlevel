@@ -68,6 +68,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    outputs:
+      prerelease: ${{ steps.prerelease.outputs.flag }}
     steps:
       - name: Download build artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
@@ -91,3 +93,14 @@ jobs:
           generate_release_notes: true
           prerelease: ${{ steps.prerelease.outputs.flag }}
           draft: ${{ steps.prerelease.outputs.flag == 'false' }}
+
+  docs:
+    needs: [github-release]
+    if: needs.github-release.outputs.prerelease == 'false'
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/docs.yaml
+    with:
+      deploy: true
