@@ -116,6 +116,7 @@ class Catalog:
         """
         self._df = data.df
         self._freq_cols = set(data.freq_cols)
+        self._corpora = data.corpora
         self._comparisons = data.comparisons
 
     @classmethod
@@ -171,6 +172,7 @@ class Catalog:
             KeyError: If `token_col` is not a column in `df`.
             KeyError: If any column in `corpora` is not a column in `df`.
             ValueError: If fewer than two columns are provided in `corpora`.
+            TypeError: If any column in `corpora` does not have an integer dtype.
         """
         init_data = from_polars(
             df=df,
@@ -221,6 +223,7 @@ class Catalog:
             KeyError: If `token_col` is not a column in `df`.
             KeyError: If any column in `corpora` is not a column in `df`.
             ValueError: If fewer than two columns are provided in `corpora`.
+            TypeError: If any column in `corpora` does not have an integer dtype.
         """
         init_data = from_dataframe(
             df=df,
@@ -260,6 +263,7 @@ class Catalog:
             ValueError: If `freqs` and `corpora` have different lengths.
             ValueError: If fewer than two corpora are provided in `freqs`.
             ValueError: If any corpus in `freqs` has no token frequencies.
+            TypeError: If any frequency in `freqs` is not an integer.
         """
         init_data = from_list_of_freqs(freqs=freqs, corpora=corpora)
 
@@ -286,6 +290,7 @@ class Catalog:
         Raises:
             ValueError: If fewer than two corpora are provided in `freqs`.
             ValueError: If any corpus in `freqs` has no token frequencies.
+            TypeError: If any frequency in `freqs` is not an integer.
         """
         init_data = from_dict_of_freqs(freqs=freqs)
 
@@ -337,6 +342,13 @@ class Catalog:
         init_data = from_wl_dataset(data=data, corpora=corpora)
 
         return cls(data=init_data)
+
+    @property
+    def corpora(self) -> Mapping[str, Corpus]:
+        """
+        Corpora in the catalog, keyed by name.
+        """
+        return MappingProxyType(self._corpora)
 
     @property
     def comparisons(self) -> Mapping[str, Comparison]:

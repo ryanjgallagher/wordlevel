@@ -109,11 +109,11 @@ class TestCatalogProperties:
             assert col in df1.columns
 
         # Data integrity for original columns
-        assert_frame_equal(df1.select(df_mock.columns), df_mock)
+        assert_frame_equal(df1.select(df_mock.columns), df_mock, check_row_order=False)
 
         # Multiple accesses return equivalent data
         df2 = catalog.df
-        assert_frame_equal(df1, df2)
+        assert_frame_equal(df1, df2, check_row_order=False)
 
     def test_comparison_result_has_token_and_normalized_columns(self, df_mock) -> None:
         """A comparison result names its token column `token` and has normalized frequencies."""
@@ -167,7 +167,7 @@ class TestIntegration:
         assert RANK_COL in df2.columns
 
         # 6. Verify original data is preserved in the catalog itself
-        assert_frame_equal(catalog_new.df.select(df_mock.columns), df_mock)
+        assert_frame_equal(catalog_new.df.select(df_mock.columns), df_mock, check_row_order=False)
 
         # 7. Verify plotting works end-to-end
         chart = catalog_new.plot.bar("1vs2")

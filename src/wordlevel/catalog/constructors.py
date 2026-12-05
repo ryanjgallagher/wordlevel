@@ -1,15 +1,15 @@
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, TypeAlias
 
 import polars as pl
-import polars.selectors as cs
 from narwhals.typing import IntoFrame
 from polars import col
 
 from wordlevel.constants import FREQ_COL, TOKEN
+from wordlevel.corpus.corpus import Corpus
 from wordlevel.datasets.dataset import Dataset
 from wordlevel.frames import to_polars
 
@@ -17,7 +17,6 @@ from wordlevel.frames import to_polars
 if TYPE_CHECKING:
     from wordlevel.catalog.catalog import Catalog
     from wordlevel.comparison.comparison import Comparison
-    from wordlevel.corpus.corpus import Corpus
 
 
 @dataclass
@@ -30,16 +29,19 @@ class CatalogData:
             DataFrame representing the frequencies of tokens in the corpora in the catalog.
         freq_cols:
             The columns in `df` that include the token frequencies for each corpus
+        corpora:
+            The corpora in the catalog, keyed by name
         comparisons:
             Comparisons made between corpora in the catalog, keyed by each comparison's alias
     """
 
     df: pl.LazyFrame
     freq_cols: Collection[str]
+    corpora: dict[str, Corpus]
     comparisons: dict[str, Comparison]
 
 
-ListOfFreqs: TypeAlias = Sequence[Mapping[str, float]]
+ListOfFreqs: TypeAlias = Sequence[Mapping[str, int]]
 """
 A sequence of token-to-frequency mappings, one per corpus. Each mapping is `{word: frequency}` for 
 a single corpus
@@ -54,7 +56,7 @@ Example:
 """
 
 
-DictOfFreqs: TypeAlias = Mapping[str, Mapping[str, float]]
+DictOfFreqs: TypeAlias = Mapping[str, Mapping[str, int]]
 """
 A mapping of corpus names to word-to-frequency mappings. The mapping is 
 `{corpus: {word: frequency}}`
@@ -84,6 +86,7 @@ def from_catalog(catalog: Catalog) -> CatalogData:
     return CatalogData(
         df=catalog._df.clone().lazy(),
         freq_cols=catalog._freq_cols,
+        corpora=catalog._corpora.copy(),
         comparisons=catalog._comparisons.copy(),
     )
 
@@ -112,6 +115,7 @@ def from_polars(
         KeyError: If `token_col` is not a column in `df`.
         KeyError: If any column in `freq_cols` is not a column in `df`.
         ValueError: If fewer than two columns are provided in `freq_cols`.
+        TypeError: If any column in `freq_cols` does not have an integer dtype.
     """
     # Check all columns exist. Dedupe via `dict.fromkeys` rather than a set: dicts keep insertion
     # order, so the corpora stay in the order the caller gave them
@@ -132,22 +136,12 @@ def from_polars(
     if len(deduped_freq_cols) < 2:
         raise ValueError("At least two frequency columns must be provided via `freq_cols`")
 
-    # Do necessary transformations
-    lf = (
-        df.clone()
-        .lazy()
-        .select(
-            col(token_col).alias(TOKEN),
-            *[col(freq_col).fill_null(0) for freq_col in deduped_freq_cols],
-        )
-        .with_columns((cs.by_name(deduped_freq_cols) & cs.integer()).cast(pl.Int64))
-    )
+    corpora = [
+        Corpus.from_polars(df, token_col=token_col, freq_col=freq_col).alias(freq_col)
+        for freq_col in deduped_freq_cols
+    ]
 
-    return CatalogData(
-        df=lf,
-        freq_cols=deduped_freq_cols,
-        comparisons={},
-    )
+    return from_corpora(corpora=corpora)
 
 
 def from_dataframe(
@@ -179,6 +173,7 @@ def from_dataframe(
         KeyError: If `token_col` is not a column in `df`.
         KeyError: If any column in `freq_cols` is not a column in `df`.
         ValueError: If fewer than two columns are provided in `freq_cols`.
+        TypeError: If any column in `freq_cols` does not have an integer dtype.
     """
     return from_polars(
         df=to_polars(df),
@@ -237,6 +232,7 @@ def from_list_of_freqs(
         ValueError: If `freqs` and `corpora` have different lengths.
         ValueError: If fewer than two corpora are provided in `freqs`.
         ValueError: If any corpus in `freqs` has no token frequencies.
+        TypeError: If any frequency in `freqs` is not an integer.
     """
     if corpora is None:
         corpora = [_default_corpus_name(n) for n in range(1, len(freqs) + 1)]
@@ -251,9 +247,10 @@ def from_list_of_freqs(
     if len(freqs) < 2:
         raise ValueError("At least two frequency sets (corpora) need to be provided")
 
-    return _from_freqs(
-        freqs=zip(corpora, freqs),
-        token=TOKEN,
+    return from_corpora(
+        corpora=[
+            Corpus.from_freqs(token2freq).alias(name) for name, token2freq in zip(corpora, freqs)
+        ]
     )
 
 
@@ -274,13 +271,13 @@ def from_dict_of_freqs(
     Raises:
         ValueError: If fewer than two corpora are provided in `freqs`.
         ValueError: If any corpus in `freqs` has no token frequencies.
+        TypeError: If any frequency in `freqs` is not an integer.
     """
     if len(freqs) < 2:
         raise ValueError("At least two frequency sets (corpora) need to be provided")
 
-    return _from_freqs(
-        freqs=freqs.items(),
-        token=TOKEN,
+    return from_corpora(
+        corpora=[Corpus.from_freqs(token2freq).alias(name) for name, token2freq in freqs.items()]
     )
 
 
@@ -307,64 +304,37 @@ def from_corpora(corpora: Sequence[Corpus]) -> CatalogData:
     if len(corpora) < 2:
         raise ValueError("At least two frequency sets (corpora) need to be provided")
 
-    names = [
-        _default_corpus_name(n) if corpus.name is None else corpus.name
-        for n, corpus in enumerate(corpora, start=1)
-    ]
+    named_corpora: dict[str, Corpus] = {}
+    for n, corpus in enumerate(corpora, start=1):
+        if corpus.name is None:
+            name = _default_corpus_name(n)
+            corpus = corpus.alias(name)
+        else:
+            name = corpus.name
 
-    seen_names: set[str] = set()
-    for name in names:
         if name == TOKEN or "__wl_" in name:
             raise ValueError(f"`{name}` is a reserved name and cannot be used to name a corpus")
-        if name in seen_names:
+        if name in named_corpora:
             raise ValueError(f"Corpus names must be unique, but `{name}` is used more than once")
 
-        seen_names.add(name)
+        named_corpora[name] = corpus
 
     lf = pl.LazyFrame(schema={TOKEN: pl.String})
-    for name, corpus in zip(names, corpora):
+    for name, corpus in named_corpora.items():
         lf_corpus = corpus._lf_corpus_freqs.rename({FREQ_COL: name})
         lf = lf.join(lf_corpus, on=TOKEN, how="full", coalesce=True)
 
-    return from_polars(df=lf, token_col=TOKEN, freq_cols=names)
+    freq_cols = list(named_corpora)
+    lf = lf.with_columns(col(freq_cols).fill_null(0))
+
+    return CatalogData(
+        df=lf,
+        freq_cols=freq_cols,
+        corpora=named_corpora,
+        comparisons={},
+    )
 
 
 def _default_corpus_name(n: int) -> str:
     """The name of the `n`th corpus (1-indexed) when the user does not provide one"""
     return f"corpus{n}"
-
-
-def _from_freqs(
-    freqs: Iterable[tuple[str, Mapping[str, float]]],
-    token: str = TOKEN,
-) -> CatalogData:
-    """
-    Creates the data for a new catalog from token-frequency data structures
-
-    Args:
-        freqs:
-            A sequence of tuples, one per corpus. Each tuple is `(corpus, {token: frequency})`
-        token:
-            The name to use for the column representing tokens in the produced catalog dataframe
-
-    Returns:
-        The `CatalogData` needed to initialize a new catalog
-    """
-    freq_cols: list[str] = []
-    lf = pl.LazyFrame(schema={token: pl.String})
-
-    for corpus, token2freq in freqs:
-        if not token2freq:
-            raise ValueError(f"There are no token frequencies for `{corpus}`")
-
-        freq_cols.append(corpus)
-
-        tokens, token_freqs = zip(*token2freq.items())
-        lf_corpus = pl.LazyFrame([tokens, token_freqs], schema=[token, corpus])
-        lf = lf.join(lf_corpus, on=token, how="full", coalesce=True)
-
-    return from_polars(
-        lf,
-        token_col=token,
-        freq_cols=freq_cols,
-    )

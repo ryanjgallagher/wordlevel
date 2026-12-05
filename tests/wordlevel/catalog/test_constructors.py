@@ -13,7 +13,7 @@ from wordlevel.catalog.constructors import (
     from_polars,
 )
 from wordlevel.comparison.comparison import Comparison
-from wordlevel.constants import TOKEN
+from wordlevel.constants import FREQ_COL, TOKEN
 from wordlevel.corpus.corpus import Corpus
 from wordlevel.datasets.dataset import Dataset
 
@@ -90,6 +90,7 @@ def mock_catalog_data(df_mock, mock_comparison_result, freq_cols) -> CatalogData
     return CatalogData(
         df=df_mock,
         freq_cols=freq_cols,
+        corpora={},
         comparisons={"comparison": mock_comparison_result},
     )
 
@@ -182,17 +183,17 @@ class TestConstructors:
 
     def test_from_polars_widens_integer_freqs(self, token_col):
         """Integer frequencies are widened to Int64 so differences of unsigned counts cannot wrap
-        around; float frequencies are left as is."""
+        around."""
         df = pl.DataFrame(
-            {token_col: ["a"], "counts": [1], "proportions": [1.0]},
-            schema={token_col: pl.String, "counts": pl.UInt16, "proportions": pl.Float64},
+            {token_col: ["a"], "counts1": [1], "counts2": [2]},
+            schema={token_col: pl.String, "counts1": pl.UInt16, "counts2": pl.UInt8},
         )
 
-        catalog = Catalog.from_polars(df, token_col=token_col, corpora=["counts", "proportions"])
+        catalog = Catalog.from_polars(df, token_col=token_col, corpora=["counts1", "counts2"])
 
         schema = catalog._df.collect_schema()
-        assert schema["counts"] == pl.Int64
-        assert schema["proportions"] == pl.Float64
+        assert schema["counts1"] == pl.Int64
+        assert schema["counts2"] == pl.Int64
 
     @pytest.mark.parametrize("constructor", [Catalog, Catalog.from_dataframe])
     def test_from_dataframe_pandas(self, df_mock, token_col, freq_cols, constructor):
@@ -502,3 +503,33 @@ class TestFromCorpora:
         catalog = Catalog(corpora, corpora=["x", "y"])
 
         assert catalog._freq_cols == {"a", "b"}
+
+
+class TestCatalogCorpora:
+    def test_corpora_keyed_by_name_with_unnamed_named_by_position(self):
+        corpus_a = Corpus({"hi": 1}).alias("a")
+
+        catalog = Catalog([corpus_a, Corpus({"hi": 2})])
+
+        assert list(catalog.corpora) == ["a", "corpus2"]
+        assert catalog.corpora["a"] is corpus_a
+
+    def test_list_of_freqs_corpora_named_by_position(self):
+        catalog = Catalog([{"hi": 1}, {"hi": 2}])
+
+        assert list(catalog.corpora) == ["corpus1", "corpus2"]
+
+    def test_copies_share_corpora(self):
+        catalog = Catalog({"a": {"hi": 1}, "b": {"hi": 2}})
+
+        catalog_copy = Catalog(catalog)
+
+        assert catalog_copy.corpora["a"] is catalog.corpora["a"]
+
+    def test_wide_frame_split_keeps_zero_freqs(self):
+        df = pl.DataFrame({"word": ["hi", "bye"], "a": [0, 1], "b": [1, 1]})
+
+        catalog = Catalog(df, token_col="word", corpora=["a", "b"])
+
+        df_corpus = catalog.corpora["a"].df_corpus_freqs
+        assert df_corpus.filter(pl.col(TOKEN) == "hi")[FREQ_COL].to_list() == [0]
