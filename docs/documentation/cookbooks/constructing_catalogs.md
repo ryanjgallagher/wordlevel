@@ -120,11 +120,6 @@ directly through the `df` attribute.
 The output shows that there is one row per token, and there is one column for each corpus: one for
 the animals corpus and one for the cats corpus.
 
-There are two new columns with the suffix `__wl_normed`. These columns are automatically created 
-by the `Catalog` and indicate the _normalized_ frequency of each token in each corpus: the 
-proportion between 0 and 1 derived by dividing a token's frequency by the total sum of 
-frequencies within a corpus.
-
 If a token does not appear in a corpus, it has a frequency of zero in that corpus. For example, 
 "duck" is not in the cats corpus, but we see that in its row, it has a frequency of zero for that
 corpus, even if we did not explicitly provide that information in the dictionaries. In other words,
