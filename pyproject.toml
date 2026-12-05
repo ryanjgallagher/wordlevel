@@ -84,6 +84,10 @@ ignore-words-list = "thats"  # Used in lexicon exclusion example because it's a 
 pythonpath = [".", ".github/scripts"]
 testpaths = ["tests"]
 addopts = ["--import-mode=importlib"]
+filterwarnings = [
+    # anyio's pytest plugin (via huggingface-hub) still imports the renamed `CallSpec2`
+    "ignore:_pytest.python.CallSpec2 has been renamed",
+]
 
 [tool.ruff]
 line-length = 100
