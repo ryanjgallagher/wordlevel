@@ -74,6 +74,37 @@ class TestFromPolars:
         with pytest.raises(TypeError, match="integer dtype"):
             from_polars(df=df, token_col="word", freq_col="count")
 
+    def test_null_freqs_are_dropped(self):
+        df = pl.DataFrame({"word": ["a", "b"], "count": [1, None]})
+
+        data = from_polars(df=df, token_col="word", freq_col="count")
+
+        assert data.lf.collect()[TOKEN].to_list() == ["a"]
+
+    @pytest.mark.parametrize(
+        ("doc", "word", "count", "match"),
+        [
+            ([0, 0], ["a", "a"], [1, 2], "more than one row"),
+            ([0, 0], ["a", "b"], [1, -2], "negative"),
+            ([0, 0], ["a", None], [1, 2], "Tokens cannot be null"),
+            ([0, None], ["a", "b"], [1, 2], "Document IDs cannot be null"),
+        ],
+        ids=["duplicate", "negative", "null_token", "null_doc_id"],
+    )
+    def test_validate_raises_on_invalid_data(self, doc, word, count, match):
+        df = pl.DataFrame({"doc": doc, "word": word, "count": count})
+
+        with pytest.raises(ValueError, match=match):
+            from_polars(df=df, token_col="word", freq_col="count", doc_col="doc", validate=True)
+
+    def test_without_validate_duplicates_are_kept_and_summed_per_corpus(self):
+        df = pl.DataFrame({"word": ["a", "a"], "count": [1, 2]})
+
+        corpus = Corpus.from_polars(df, token_col="word", freq_col="count", validate=False)
+
+        assert corpus.df_doc_freqs.height == 2
+        assert corpus.df_corpus_freqs[FREQ_COL].to_list() == [3]
+
 
 class TestFromDataframe:
     @pytest.mark.parametrize(

@@ -37,10 +37,15 @@ class Corpus:
             If the `data` is a dataframe, the column that identifies the document each row belongs
             to. If not provided, the whole dataframe is treated as a single document. Ignored
             otherwise
+        validate:
+            Whether to collect the data and check it for duplicate `(document, token)` rows,
+            negative frequencies, and null tokens or document IDs. This forces eager evaluation
+            and can be slow for large data
 
     Raises:
         ValueError: If `data` is a dataframe and `token_col` or `freq_col` is not provided.
         TypeError: If `data` is not one of the supported types.
+        ValueError: If `validate` is `True` and the data fails one of its checks.
     """
 
     def __init__(
@@ -49,6 +54,7 @@ class Corpus:
         token_col: str | None = None,
         freq_col: str | None = None,
         doc_col: str | None = None,
+        validate: bool = False,
     ) -> None:
         if isinstance(data, CorpusData):
             init_data = data
@@ -62,6 +68,7 @@ class Corpus:
                 token_col=token_col,
                 freq_col=freq_col,
                 doc_col=doc_col,
+                validate=validate,
             )
         elif is_dataframe(data):
             if token_col is None:
@@ -73,9 +80,10 @@ class Corpus:
                 token_col=token_col,
                 freq_col=freq_col,
                 doc_col=doc_col,
+                validate=validate,
             )
         elif isinstance(data, Mapping):
-            init_data = from_freqs(freqs=data)
+            init_data = from_freqs(freqs=data, validate=validate)
         else:
             raise TypeError(f"Input type not supported: {type(data)}")
 
@@ -157,15 +165,18 @@ class Corpus:
         return Corpus(data=init_data)
 
     @classmethod
-    def from_freqs(cls, freqs: Mapping[str, int]) -> Corpus:
+    def from_freqs(cls, freqs: Mapping[str, int], validate: bool = False) -> Corpus:
         """
         Creates a `Corpus` from a token-to-frequency mapping.
 
-        The corpus has a single document.
+        The corpus has a single document. Tokens with a null frequency are dropped.
 
         Args:
             freqs:
                 A mapping of `{token: frequency}`. Frequencies must be integers
+            validate:
+                Whether to collect the data and check it for negative frequencies and null tokens.
+                This forces eager evaluation and can be slow for large data
 
         Returns:
             A `Corpus` with a single document containing the provided tokens and frequencies
@@ -173,8 +184,9 @@ class Corpus:
         Raises:
             ValueError: If `freqs` has no token frequencies.
             TypeError: If any frequency in `freqs` is not an integer.
+            ValueError: If `validate` is `True` and the data fails one of its checks.
         """
-        init_data = from_freqs(freqs=freqs)
+        init_data = from_freqs(freqs=freqs, validate=validate)
 
         return cls(data=init_data)
 
@@ -185,9 +197,12 @@ class Corpus:
         token_col: str,
         freq_col: str,
         doc_col: str | None = None,
+        validate: bool = False,
     ) -> Corpus:
         """
         Creates a `Corpus` from a Polars dataframe of document-token frequencies.
+
+        Rows with a null frequency are dropped.
 
         Args:
             df:
@@ -200,6 +215,10 @@ class Corpus:
             doc_col:
                 The column that identifies the document each row belongs to. If not provided, the
                 whole dataframe is treated as a single document
+            validate:
+                Whether to collect the data and check it for duplicate `(document, token)` rows,
+                negative frequencies, and null tokens or document IDs. This forces eager
+                evaluation and can be slow for large data
 
         Returns:
             A `Corpus` representing the provided documents, tokens, and frequencies
@@ -209,12 +228,14 @@ class Corpus:
             KeyError: If `freq_col` is not a column in `df`.
             KeyError: If `doc_col` is provided and is not a column in `df`.
             TypeError: If `freq_col` does not have an integer dtype.
+            ValueError: If `validate` is `True` and the data fails one of its checks.
         """
         init_data = from_polars(
             df=df,
             token_col=token_col,
             freq_col=freq_col,
             doc_col=doc_col,
+            validate=validate,
         )
 
         return cls(data=init_data)
@@ -226,11 +247,13 @@ class Corpus:
         token_col: str,
         freq_col: str,
         doc_col: str | None = None,
+        validate: bool = False,
     ) -> Corpus:
         """
         Creates a `Corpus` from any document-token dataframe supported by Narwhals.
 
-        The dataframe is converted to Polars before the corpus is constructed.
+        The dataframe is converted to Polars before the corpus is constructed. Rows with a null
+        frequency are dropped.
 
         Warning:
             The corpus is backed by Polars. Any dataframe it returns is a Polars dataframe,
@@ -251,6 +274,10 @@ class Corpus:
             doc_col:
                 The column that identifies the document each row belongs to. If not provided, the
                 whole dataframe is treated as a single document
+            validate:
+                Whether to collect the data and check it for duplicate `(document, token)` rows,
+                negative frequencies, and null tokens or document IDs. This forces eager
+                evaluation and can be slow for large data
 
         Returns:
             A `Corpus` representing the provided documents, tokens, and frequencies
@@ -261,12 +288,14 @@ class Corpus:
             KeyError: If `freq_col` is not a column in `df`.
             KeyError: If `doc_col` is provided and is not a column in `df`.
             TypeError: If `freq_col` does not have an integer dtype.
+            ValueError: If `validate` is `True` and the data fails one of its checks.
         """
         init_data = from_dataframe(
             df=df,
             token_col=token_col,
             freq_col=freq_col,
             doc_col=doc_col,
+            validate=validate,
         )
 
         return cls(data=init_data)
