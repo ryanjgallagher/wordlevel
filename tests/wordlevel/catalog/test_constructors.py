@@ -72,7 +72,7 @@ def mock_comparison_result(df_mock, freq_cols) -> Comparison:
 @pytest.fixture
 def mock_catalog_data(mock_comparison_result) -> CatalogData:
     return CatalogData(
-        corpora={},
+        corpora={"a": Corpus({"hi": 1}).alias("a"), "b": Corpus({"hi": 2}).alias("b")},
         comparisons={"comparison": mock_comparison_result},
     )
 
@@ -97,11 +97,12 @@ class TestConstructors:
     def test_init_from_catalog_data(self, mock_comparison_result, mock_catalog_data):
         """
         Checks a catalog is initialized correctly from catalog data. Does not check that the
-        comparisons are different objects because we assume ownership of copying is done by
-        constructors
+        corpora and comparisons are different objects because we assume ownership of copying is
+        done by constructors
         """
         catalog = Catalog(mock_catalog_data)
 
+        assert catalog._corpora == mock_catalog_data.corpora
         assert catalog._comparisons == {"comparison": mock_comparison_result}
 
     @pytest.mark.parametrize("constructor", [Catalog, Catalog.from_catalog])
@@ -115,6 +116,9 @@ class TestConstructors:
         assert cl_original is not cl_new
 
         # Check the classes hold the same data
+        assert cl_original._corpora == cl_new._corpora
+        assert cl_original._corpora is not cl_new._corpora
+
         assert cl_original._comparisons == cl_new._comparisons
         assert cl_original._comparisons is not cl_new._comparisons
 
@@ -242,8 +246,17 @@ class TestConstructors:
         assert isinstance(catalog._comparisons, dict)
         assert len(catalog._comparisons) == 0
 
-        # The corpora are the selected ones (or all of them when None)
+        # The corpora are the selected ones (or all of them when None), each with its column's freqs
         assert set(catalog.corpora) == set(expected_corpora)
+        df_dataset = dataset.as_df()
+        for name in expected_corpora:
+            assert_frame_equal(
+                catalog.corpora[name].df_corpus_freqs,
+                df_dataset.select(
+                    pl.col(token_col).alias(TOKEN_COL), pl.col(name).cast(pl.Int64).alias(FREQ_COL)
+                ),
+                check_row_order=False,
+            )
 
 
 class TestConstructorValidation:

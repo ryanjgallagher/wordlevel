@@ -93,6 +93,26 @@ class TestWithComparisons:
 
         assert_frame_equal(result.df, expected.df, check_row_order=False)
 
+    def test_null_frequency_compares_like_a_zero(self) -> None:
+        """
+        A null frequency drops the token from its corpus, and a comparison fills a token missing
+        from a corpus with 0, so a null scores exactly as an explicit 0 would.
+        """
+        df_null = pl.DataFrame({TOKEN_COL: ["the", "cat"], "a": [5, None], "b": [3, 2]})
+        df_zero = pl.DataFrame({TOKEN_COL: ["the", "cat"], "a": [5, 0], "b": [3, 2]})
+        expr = comp("a", "b").score.proportion().alias("x")
+
+        from_null = Catalog(df_null, token_col=TOKEN_COL, freq_cols=["a", "b"]).with_comparisons(
+            expr
+        )
+        from_zero = Catalog(df_zero, token_col=TOKEN_COL, freq_cols=["a", "b"]).with_comparisons(
+            expr
+        )
+
+        assert_frame_equal(
+            from_null.comparisons["x"].df, from_zero.comparisons["x"].df, check_row_order=False
+        )
+
     @pytest.mark.parametrize("reference, comparison", [("missing", "freq2"), ("freq1", "missing")])
     def test_with_comparisons_raises_for_a_corpus_not_in_the_catalog(
         self, catalog, reference, comparison
