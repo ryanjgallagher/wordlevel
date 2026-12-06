@@ -7,7 +7,7 @@ import polars as pl
 from narwhals.typing import IntoFrame
 from polars import col
 
-from wordlevel.constants import FREQ_COL, TOKEN
+from wordlevel.constants import FREQ_COL, TOKEN_COL
 from wordlevel.corpus.constructors import (
     CorpusData,
     from_corpus,
@@ -139,7 +139,7 @@ class Corpus:
         if self._df_corpus_freqs is not None:
             return self._df_corpus_freqs.lazy()
 
-        return self._lf.group_by(TOKEN).agg(col(FREQ_COL).sum())
+        return self._lf.group_by(TOKEN_COL).agg(col(FREQ_COL).sum())
 
     def alias(self, name: str) -> Corpus:
         """

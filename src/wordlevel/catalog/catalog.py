@@ -21,7 +21,7 @@ from wordlevel.catalog.constructors import (
     from_wl_dataset,
 )
 from wordlevel.comparison.comparison import Comparison, ComparisonExpr
-from wordlevel.constants import TOKEN
+from wordlevel.constants import TOKEN_COL
 from wordlevel.corpus.corpus import Corpus
 from wordlevel.datasets.dataset import Dataset
 from wordlevel.frames import is_dataframe
@@ -369,7 +369,7 @@ class Catalog:
         """
         Namespace for plotting methods. See [available plots](plot/index.md).
         """
-        return Plotter(self.comparisons, TOKEN)
+        return Plotter(self.comparisons, TOKEN_COL)
 
     def with_comparisons(self, *exprs: ComparisonExpr) -> Catalog:
         """
@@ -396,7 +396,7 @@ class Catalog:
             result = Comparison.from_expr(
                 expr,
                 self._df,
-                token_col=TOKEN,
+                token_col=TOKEN_COL,
             )
             catalog._comparisons[result.alias] = result
 

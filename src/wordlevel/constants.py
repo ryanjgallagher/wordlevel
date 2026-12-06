@@ -40,7 +40,7 @@ SHIFT_SCORE_TYPES = [
 ]
 SHIFT_SCORE_TYPE_NAMES = SimpleNamespace(**{name: name for name in SHIFT_BASE_SCORE_TYPES})
 
-TOKEN = "token"
+TOKEN_COL = "token"
 DOC_ID_COL = "doc_id"
 FREQ_COL = "frequency"
 NORMALIZATION_SUFFIX = "__wl_normed"
