@@ -3,8 +3,7 @@ import wordlevel as wl
 
 cl = (
     wl.Catalog(
-        wl.Dataset("presidential_speeches"),
-        corpora=["Franklin D. Roosevelt", "Joe Biden"],
+        wl.Dataset("presidential_speeches", corpora=["Franklin D. Roosevelt", "Joe Biden"])
     )
     .with_comparisons(
         wl.comp("Franklin D. Roosevelt", "Joe Biden")

@@ -8,7 +8,7 @@ cats = {"the": 90, "and": 78, "cat": 55, "lion": 38, "tabby": 20, "tuxedo": 19}
 
 
 # --8<-- [start:from_multiple_dicts]
-cl = wl.Catalog([animals, cats], corpora=["animals", "cats"])
+cl = wl.Catalog([animals, cats], corpus_names=["animals", "cats"])
 # --8<-- [end:from_multiple_dicts]
 
 
@@ -28,7 +28,7 @@ df_corpora = pl.DataFrame({"token": tokens, "animals": animal_freqs, "cats": cat
 
 
 # --8<-- [start:from_dataframe]
-cl = wl.Catalog(df_corpora, token_col="token", corpora=["animals", "cats"])
+cl = wl.Catalog(df_corpora, token_col="token", freq_cols=["animals", "cats"])
 # --8<-- [end:from_dataframe]
 
 
@@ -37,7 +37,7 @@ import pandas as pd
 
 df_pandas = pd.DataFrame({"token": tokens, "animals": animal_freqs, "cats": cat_freqs})
 
-cl = wl.Catalog(df_pandas, token_col="token", corpora=["animals", "cats"])
+cl = wl.Catalog(df_pandas, token_col="token", freq_cols=["animals", "cats"])
 # --8<-- [end:from_pandas]
 
 

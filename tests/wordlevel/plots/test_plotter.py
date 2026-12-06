@@ -43,7 +43,7 @@ def df_mock() -> pl.DataFrame:
 @pytest.fixture
 def catalog(df_mock) -> Catalog:
     """Catalog pre-loaded with both a non-weighted-avg ('freq_comp') and weighted-avg ('entropy_comp') comparison."""
-    base = Catalog(df_mock, token_col=TOKEN_COL, corpora=["freq1", "freq2"])
+    base = Catalog(df_mock, token_col=TOKEN_COL, freq_cols=["freq1", "freq2"])
 
     freq = comp("freq1", "freq2").score.frequency().alias("freq_comp")
     entropy = comp("freq1", "freq2").score.tsallis_entropy().alias("entropy_comp")
@@ -187,7 +187,7 @@ class TestBorrowSymbol:
             .alias("borrow_comp")
         )
 
-        base = Catalog(df_mock, token_col=TOKEN_COL, corpora=["freq1", "freq2"])
+        base = Catalog(df_mock, token_col=TOKEN_COL, freq_cols=["freq1", "freq2"])
 
         return base.with_comparisons(borrowed)
 
@@ -498,7 +498,7 @@ class TestNormalizedPlot:
 
     @pytest.fixture
     def normalized_catalog(self, df_mock: pl.DataFrame) -> Catalog:
-        return Catalog(df_mock, token_col=TOKEN_COL, corpora=["freq1", "freq2"]).with_comparisons(
+        return Catalog(df_mock, token_col=TOKEN_COL, freq_cols=["freq1", "freq2"]).with_comparisons(
             comp("freq1", "freq2").score.tsallis_entropy().alias("raw"),
             comp("freq1", "freq2").score.tsallis_entropy().normalize("total_diff").alias("normed"),
         )

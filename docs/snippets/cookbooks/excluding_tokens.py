@@ -1,8 +1,8 @@
 # --8<-- [start:setup]
 import wordlevel as wl
 
-speeches = wl.Dataset("presidential_speeches")
-cl = wl.Catalog(speeches, corpora=["Joe Biden", "Franklin D. Roosevelt"])
+speeches = wl.Dataset("presidential_speeches", corpora=["Joe Biden", "Franklin D. Roosevelt"])
+cl = wl.Catalog(speeches)
 # --8<-- [end:setup]
 
 

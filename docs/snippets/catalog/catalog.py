@@ -22,7 +22,7 @@ df = pl.DataFrame(
     }
 )
 
-cl = wl.Catalog.from_polars(df, token_col="token", corpora=["before", "after"])
+cl = wl.Catalog.from_polars(df, token_col="token", freq_cols=["before", "after"])
 # --8<-- [end:from_polars]
 
 
@@ -38,7 +38,7 @@ df = pd.DataFrame(
     }
 )
 
-cl = wl.Catalog.from_dataframe(df, token_col="token", corpora=["before", "after"])
+cl = wl.Catalog.from_dataframe(df, token_col="token", freq_cols=["before", "after"])
 # --8<-- [end:from_dataframe]
 
 
@@ -50,7 +50,7 @@ cl = wl.Catalog.from_list_of_freqs(
         {"good": 12, "bad": 8, "happy": 6, "sad": 4},
         {"good": 5, "bad": 7, "happy": 3, "sad": 9},
     ],
-    corpora=["before", "after"],
+    corpus_names=["before", "after"],
 )
 # --8<-- [end:from_list_of_freqs]
 

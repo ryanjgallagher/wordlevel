@@ -80,8 +80,8 @@ from it. First, let's create a dataframe for our example data.
 ```
 
 To create a `Catalog`, we need to provide the column indicating the names of the tokens, the 
-`token_col`, and the names of the columns indicating frequencies of tokens, the `corpora`. Note,
-with a [list of dictionaries](#from-multiple-dictionaries), we use the `corpora` parameter to name the corpora—here, we use it to select them.
+`token_col`, and the names of the columns indicating frequencies of tokens, the `freq_cols`. Each
+frequency column becomes a corpus named after that column.
 
 ```python exec="true" source="above" session="constructing_catalogs"
 --8<-- "snippets/cookbooks/constructing_catalogs.py:from_dataframe"
