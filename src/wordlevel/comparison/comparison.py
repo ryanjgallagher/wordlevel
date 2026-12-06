@@ -269,7 +269,6 @@ class Comparison:
         cls,
         expr: ComparisonExpr,
         df: pl.DataFrame | pl.LazyFrame,
-        token_col: str,
     ) -> Self:
         """
         Creates a `Comparison` from a `ComparisonExpr` by applying the expression's plan to the
@@ -279,9 +278,8 @@ class Comparison:
             expr:
                 The comparison expression to score
             df:
-                The dataframe representing the corpus data to score
-            token_col:
-                Name of the column indicating tokens in `df`
+                The dataframe representing the corpus data to score. Its tokens are in the
+                `"token"` column
 
         Returns:
             A new `Comparison` with the scored data
@@ -308,7 +306,7 @@ class Comparison:
             )
 
         return cls(
-            _lf=resolved_plan(df, token_col).lazy(),
+            _lf=resolved_plan(df).lazy(),
             reference=state.reference,
             comparison=state.comparison,
             alias=state.alias,

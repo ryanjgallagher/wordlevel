@@ -13,6 +13,7 @@ from wordlevel.comparison.core.state import (
     restore_corpus_names,
     select_corpora,
 )
+from wordlevel.constants import TOKEN_COL
 
 
 class PlanStage(Protocol):
@@ -21,14 +22,10 @@ class PlanStage(Protocol):
     [`ComparisonExpr`][wordlevel.comparison.comparison.ComparisonExpr] executes.
 
     A plan takes corpus data and transforms it, so that plans can be applied one after another to
-    build up the full comparison.
+    build up the full comparison. The data's tokens are in the `"token"` column.
     """
 
-    def __call__(
-        self,
-        df: pl.DataFrame | pl.LazyFrame,
-        token_col: str,
-    ) -> pl.DataFrame | pl.LazyFrame: ...
+    def __call__(self, df: pl.DataFrame | pl.LazyFrame) -> pl.DataFrame | pl.LazyFrame: ...
 
 
 @dataclass(frozen=True)
@@ -116,10 +113,8 @@ class ComparisonExprState:
         if base_plan is None:
             return wrapping_plan
 
-        def composed(
-            df: pl.DataFrame | pl.LazyFrame, token_col: str
-        ) -> pl.DataFrame | pl.LazyFrame:
-            return wrapping_plan(base_plan(df, token_col), token_col)
+        def composed(df: pl.DataFrame | pl.LazyFrame) -> pl.DataFrame | pl.LazyFrame:
+            return wrapping_plan(base_plan(df))
 
         return composed
 
@@ -149,24 +144,23 @@ class ComparisonExprState:
         if "lexicon_score" in self.exclusions:
             self.validate_lexicon_score_exclusion()
 
-        def select_corpora_plan(
-            df: pl.DataFrame | pl.LazyFrame, token_col: str
-        ) -> pl.DataFrame | pl.LazyFrame:
-            return select_corpora(df, token_col, self.reference, self.comparison)
+        def select_corpora_plan(df: pl.DataFrame | pl.LazyFrame) -> pl.DataFrame | pl.LazyFrame:
+            return select_corpora(
+                df=df,
+                token_col=TOKEN_COL,
+                freqs_ref_col=self.reference,
+                freqs_cmp_col=self.comparison,
+            )
 
-        def renormalize_plan(
-            df: pl.DataFrame | pl.LazyFrame, token_col: str
-        ) -> pl.DataFrame | pl.LazyFrame:
+        def renormalize_plan(df: pl.DataFrame | pl.LazyFrame) -> pl.DataFrame | pl.LazyFrame:
             return renormalize_freqs(df)
 
         def restore_corpus_names_plan(
-            df: pl.DataFrame | pl.LazyFrame, token_col: str
+            df: pl.DataFrame | pl.LazyFrame,
         ) -> pl.DataFrame | pl.LazyFrame:
             return restore_corpus_names(df, self.reference, self.comparison)
 
-        def rank_plan(
-            df: pl.DataFrame | pl.LazyFrame, token_col: str
-        ) -> pl.DataFrame | pl.LazyFrame:
+        def rank_plan(df: pl.DataFrame | pl.LazyFrame) -> pl.DataFrame | pl.LazyFrame:
             tie_methods = sorted({condition["tie_method"] for condition in self.exclusions["rank"]})
             return rank_freqs(df, ties=tie_methods)
 
