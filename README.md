@@ -33,9 +33,9 @@ sentiment, scoring each president with a lexicon from each era.
 ```python
 import wordlevel as wl
 
-speeches = wl.Dataset("presidential_speeches")
+speeches = wl.Dataset("presidential_speeches", corpora=["Franklin D. Roosevelt", "Joe Biden"])
 
-cl = wl.Catalog(speeches, corpora=["Franklin D. Roosevelt", "Joe Biden"])
+cl = wl.Catalog(speeches)
 
 cl = cl.with_comparisons(
     wl.comp("Franklin D. Roosevelt", "Joe Biden")
