@@ -44,12 +44,14 @@ class Catalog:
         token_col:
             If the `data` is a dataframe, the column that contains the tokens (words, subwords,
             n-grams, etc.). Ignored otherwise
-        corpora:
-            If the `data` is a [`ListOfFreqs`][wordlevel.catalog.constructors.ListOfFreqs], the
-            names of the corpora, listed in the same order as `data`. If not provided, will default
-            to `corpus1`, `corpus2`, etc. If the `data` is a dataframe, the names of the columns
-            containing token frequencies, which must be provided. Ignored otherwise, including when
-            `data` is a sequence of `Corpus` objects
+        freq_cols:
+            If the `data` is a dataframe, the columns that contain the token frequencies of each
+            corpus, which must be provided. Ignored otherwise
+        corpus_names:
+            If the `data` is a [`ListOfFreqs`][wordlevel.catalog.constructors.ListOfFreqs] or a
+            sequence of `Corpus` objects, the names of the corpora, listed in the same order as
+            `data`. For corpora, they replace the corpora's own names. If not provided, a
+            corpus keeps its own name, or defaults to `corpus1`, `corpus2`, etc. Ignored otherwise
 
     Raises:
         TypeError: If `data` is not one of the supported types.
@@ -68,42 +70,43 @@ class Catalog:
         | Sequence[Corpus]
         | Dataset,
         token_col: str | None = None,
-        corpora: Sequence[str] | None = None,
+        freq_cols: Sequence[str] | None = None,
+        corpus_names: Sequence[str] | None = None,
     ) -> None:
         if isinstance(data, CatalogData):
             init_data = data
         elif isinstance(data, Catalog):
             init_data = from_catalog(data)
         elif isinstance(data, Dataset):
-            init_data = from_wl_dataset(data=data, corpora=corpora)
+            init_data = from_wl_dataset(data=data)
         elif isinstance(data, (pl.DataFrame, pl.LazyFrame)):
             if token_col is None:
                 raise ValueError("`token_col` must be specified if providing a DataFrame")
-            if corpora is None:
-                raise ValueError("`corpora` must be specified if providing a DataFrame")
+            if freq_cols is None:
+                raise ValueError("`freq_cols` must be specified if providing a DataFrame")
             init_data = from_polars(
                 df=data,
                 token_col=token_col,
-                freq_cols=corpora,
+                freq_cols=freq_cols,
             )
         elif is_dataframe(data):
             if token_col is None:
                 raise ValueError("`token_col` must be specified if providing a DataFrame")
-            if corpora is None:
-                raise ValueError("`corpora` must be specified if providing a DataFrame")
+            if freq_cols is None:
+                raise ValueError("`freq_cols` must be specified if providing a DataFrame")
             init_data = from_dataframe(
                 df=data,
                 token_col=token_col,
-                freq_cols=corpora,
+                freq_cols=freq_cols,
             )
         elif isinstance(data, Mapping):
             init_data = from_dict_of_freqs(freqs=data)
         elif _is_corpora(data):
-            init_data = from_corpora(corpora=data)
+            init_data = from_corpora(corpora=data, corpus_names=corpus_names)
         elif isinstance(data, Sequence):
             if any(isinstance(item, Corpus) for item in data):
                 raise TypeError("A sequence that contains a `Corpus` must contain only corpora")
-            init_data = from_list_of_freqs(freqs=data, corpora=corpora)
+            init_data = from_list_of_freqs(freqs=data, corpus_names=corpus_names)
         else:
             raise TypeError(f"Input type not supported: {type(data)}")
 
@@ -145,7 +148,7 @@ class Catalog:
         cls,
         df: pl.DataFrame | pl.LazyFrame,
         token_col: str,
-        corpora: Collection[str],
+        freq_cols: Collection[str],
     ) -> Catalog:
         """
         Creates a `Catalog` of corpora from a Polars dataframe.
@@ -161,22 +164,23 @@ class Catalog:
                 columns are their frequencies in different corpora
             token_col:
                 The column that contains the tokens (words, subwords, n-grams, etc.)
-            corpora:
-                The columns that include the token frequencies for each corpus
+            freq_cols:
+                The columns that contain the token frequencies of each corpus. Each column becomes
+                a corpus named after it
 
         Returns:
             A `Catalog` of corpora representing the provided tokens and frequencies
 
         Raises:
             KeyError: If `token_col` is not a column in `df`.
-            KeyError: If any column in `corpora` is not a column in `df`.
-            ValueError: If fewer than two columns are provided in `corpora`.
-            TypeError: If any column in `corpora` does not have an integer dtype.
+            KeyError: If any column in `freq_cols` is not a column in `df`.
+            ValueError: If fewer than two columns are provided in `freq_cols`.
+            TypeError: If any column in `freq_cols` does not have an integer dtype.
         """
         init_data = from_polars(
             df=df,
             token_col=token_col,
-            freq_cols=corpora,
+            freq_cols=freq_cols,
         )
 
         return cls(data=init_data)
@@ -186,7 +190,7 @@ class Catalog:
         cls,
         df: IntoFrame,
         token_col: str,
-        corpora: Collection[str],
+        freq_cols: Collection[str],
     ) -> Catalog:
         """
         Creates a `Catalog` of corpora from any dataframe supported by Narwhals.
@@ -211,8 +215,9 @@ class Catalog:
                 Rows are tokens and columns are their frequencies in different corpora
             token_col:
                 The column that contains the tokens (words, subwords, n-grams, etc.)
-            corpora:
-                The columns that include the token frequencies for each corpus
+            freq_cols:
+                The columns that contain the token frequencies of each corpus. Each column becomes
+                a corpus named after it
 
         Returns:
             A `Catalog` of corpora representing the provided tokens and frequencies
@@ -220,14 +225,14 @@ class Catalog:
         Raises:
             TypeError: If `df` is not a dataframe that can be converted to Polars.
             KeyError: If `token_col` is not a column in `df`.
-            KeyError: If any column in `corpora` is not a column in `df`.
-            ValueError: If fewer than two columns are provided in `corpora`.
-            TypeError: If any column in `corpora` does not have an integer dtype.
+            KeyError: If any column in `freq_cols` is not a column in `df`.
+            ValueError: If fewer than two columns are provided in `freq_cols`.
+            TypeError: If any column in `freq_cols` does not have an integer dtype.
         """
         init_data = from_dataframe(
             df=df,
             token_col=token_col,
-            freq_cols=corpora,
+            freq_cols=freq_cols,
         )
 
         return cls(data=init_data)
@@ -236,7 +241,7 @@ class Catalog:
     def from_list_of_freqs(
         cls,
         freqs: ListOfFreqs,
-        corpora: Sequence[str] | None = None,
+        corpus_names: Sequence[str] | None = None,
     ) -> Catalog:
         """
         Creates a `Catalog` of corpora from a sequence of token-to-frequency mappings, each
@@ -251,7 +256,7 @@ class Catalog:
             freqs:
                 A sequence of token-to-frequency mappings, one per corpus. Each mapping is
                 `{token: frequency}` for a single corpus
-            corpora:
+            corpus_names:
                 The names of the corpora, listed in the same order as `freqs`. If not provided, will
                 default to `corpus1`, `corpus2`, etc.
 
@@ -259,12 +264,13 @@ class Catalog:
             A `Catalog` of corpora representing the provided tokens and frequencies
 
         Raises:
-            ValueError: If `freqs` and `corpora` have different lengths.
+            ValueError: If `freqs` and `corpus_names` have different lengths.
             ValueError: If fewer than two corpora are provided in `freqs`.
             ValueError: If any corpus in `freqs` has no token frequencies.
             TypeError: If any frequency in `freqs` is not an integer.
+            ValueError: If a name in `corpus_names` is reserved or used more than once.
         """
-        init_data = from_list_of_freqs(freqs=freqs, corpora=corpora)
+        init_data = from_list_of_freqs(freqs=freqs, corpus_names=corpus_names)
 
         return cls(data=init_data)
 
@@ -296,49 +302,55 @@ class Catalog:
         return cls(data=init_data)
 
     @classmethod
-    def from_corpora(cls, corpora: Sequence[Corpus]) -> Catalog:
+    def from_corpora(
+        cls,
+        corpora: Sequence[Corpus],
+        corpus_names: Sequence[str] | None = None,
+    ) -> Catalog:
         """
         Creates a `Catalog` from a sequence of corpora.
 
-        Each corpus is named by its own name. A corpus without a name is named by its position in
-        `corpora`: `corpus1`, `corpus2`, etc. A token that is missing from a corpus has a frequency
-        of 0 in it.
+        Each corpus is named by `corpus_names` if provided, or otherwise by its own name. A corpus
+        without a name is named by its position in `corpora`: `corpus1`, `corpus2`, etc. A token
+        that is missing from a corpus has a frequency of 0 in it.
 
         Args:
             corpora:
                 The `Corpus` objects to include in the catalog
+            corpus_names:
+                The names of the corpora, listed in the same order as `corpora`. If provided, they
+                replace the corpora's own names
 
         Returns:
             A `Catalog` of the provided corpora
 
         Raises:
             ValueError: If fewer than two corpora are provided in `corpora`.
+            ValueError: If `corpora` and `corpus_names` have different lengths.
             ValueError: If a corpus name is reserved: `token`, or any name containing `__wl_`.
             ValueError: If two corpora have the same name.
         """
-        init_data = from_corpora(corpora=corpora)
+        init_data = from_corpora(corpora=corpora, corpus_names=corpus_names)
 
         return cls(data=init_data)
 
     @classmethod
-    def from_dataset(cls, data: Dataset, corpora: Collection[str] | None = None) -> Catalog:
+    def from_dataset(cls, data: Dataset) -> Catalog:
         """
-        Creates a `Catalog` from a WordLevel pre-made dataset.
+        Creates a `Catalog` from a WordLevel pre-made dataset, including every corpus in it.
 
         Args:
             data:
-                A WordLevel dataset
-            corpora:
-                The names of the corpora to include from the dataset
+                A WordLevel dataset. To include only some of its corpora, select them when loading
+                it: `Dataset(name, corpora=[...])`
 
         Returns:
             A `Catalog` of corpora representing the provided WordLevel dataset
 
         Raises:
-            KeyError: If any corpus in `corpora` is not a valid specifier
-            ValueError: If fewer than two `corpora` are provided
+            ValueError: If the dataset has fewer than two corpora.
         """
-        init_data = from_wl_dataset(data=data, corpora=corpora)
+        init_data = from_wl_dataset(data=data)
 
         return cls(data=init_data)
 
