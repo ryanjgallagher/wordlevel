@@ -139,7 +139,7 @@ class TestConstructors:
     @pytest.mark.parametrize("constructor", [Catalog, Catalog.from_polars])
     def test_from_polars(self, df_mock, token_col, freq_cols, constructor):
         """Test initialization from a dataframe via the from_polars classmethod."""
-        catalog = constructor(df_mock, token_col=token_col, corpora=freq_cols)
+        catalog = constructor(df_mock, token_col=token_col, freq_cols=freq_cols)
 
         assert isinstance(catalog, Catalog)
 
@@ -161,7 +161,7 @@ class TestConstructors:
         subset_freq_cols = freq_cols[:2]
         excluded_freq_cols = set(freq_cols) - set(subset_freq_cols)
 
-        catalog = constructor(df_mock, token_col=token_col, corpora=subset_freq_cols)
+        catalog = constructor(df_mock, token_col=token_col, freq_cols=subset_freq_cols)
 
         schema_cols = set(catalog._df.collect_schema().names())
         for excluded_col in excluded_freq_cols:
@@ -175,7 +175,7 @@ class TestConstructors:
         catalog = constructor(
             df_mock_with_nulls,
             token_col=token_col,
-            corpora=freq_cols,
+            freq_cols=freq_cols,
         )
 
         null_counts = catalog._df.select(pl.col(*freq_cols).is_null().any()).collect().row(0)
@@ -189,7 +189,7 @@ class TestConstructors:
             schema={token_col: pl.String, "counts1": pl.UInt16, "counts2": pl.UInt8},
         )
 
-        catalog = Catalog.from_polars(df, token_col=token_col, corpora=["counts1", "counts2"])
+        catalog = Catalog.from_polars(df, token_col=token_col, freq_cols=["counts1", "counts2"])
 
         schema = catalog._df.collect_schema()
         assert schema["counts1"] == pl.Int64
@@ -198,7 +198,9 @@ class TestConstructors:
     @pytest.mark.parametrize("constructor", [Catalog, Catalog.from_dataframe])
     def test_from_dataframe_pandas(self, df_mock, token_col, freq_cols, constructor):
         """Test initialization from a pandas dataframe."""
-        catalog = constructor(df_mock.collect().to_pandas(), token_col=token_col, corpora=freq_cols)
+        catalog = constructor(
+            df_mock.collect().to_pandas(), token_col=token_col, freq_cols=freq_cols
+        )
 
         assert_frame_equal(
             catalog._df.select(TOKEN_COL, *freq_cols).collect(),
@@ -210,7 +212,9 @@ class TestConstructors:
     @pytest.mark.parametrize("constructor", [Catalog, Catalog.from_dataframe])
     def test_from_dataframe_pyarrow(self, df_mock, token_col, freq_cols, constructor):
         """Test initialization from a PyArrow table."""
-        catalog = constructor(df_mock.collect().to_arrow(), token_col=token_col, corpora=freq_cols)
+        catalog = constructor(
+            df_mock.collect().to_arrow(), token_col=token_col, freq_cols=freq_cols
+        )
 
         assert_frame_equal(
             catalog._df.select(TOKEN_COL, *freq_cols).collect(),
@@ -225,7 +229,7 @@ class TestConstructors:
         # DuckDB resolves the table name against the local scope of the calling frame
         df_native = df_mock.collect()  # ruff: ignore[F841]
         catalog = constructor(
-            duckdb.sql("SELECT * FROM df_native"), token_col=token_col, corpora=freq_cols
+            duckdb.sql("SELECT * FROM df_native"), token_col=token_col, freq_cols=freq_cols
         )
 
         assert_frame_equal(
@@ -244,7 +248,7 @@ class TestConstructors:
         table = df_mock.collect().to_arrow()
         reader = pa.RecordBatchReader.from_batches(table.schema, table.to_batches())
 
-        catalog = constructor(reader, token_col=token_col, corpora=freq_cols)
+        catalog = constructor(reader, token_col=token_col, freq_cols=freq_cols)
 
         assert_frame_equal(
             catalog._df.select(TOKEN_COL, *freq_cols).collect(),
@@ -259,21 +263,23 @@ class TestConstructors:
             pl.LazyFrame, "collect", lambda *args, **kwargs: pytest.fail("LazyFrame was collected")
         )
 
-        catalog = Catalog.from_dataframe(df_mock, token_col=token_col, corpora=freq_cols)
+        catalog = Catalog.from_dataframe(df_mock, token_col=token_col, freq_cols=freq_cols)
 
         assert isinstance(catalog._df, pl.LazyFrame)
 
     @pytest.mark.parametrize("constructor", [Catalog, Catalog.from_list_of_freqs])
-    @pytest.mark.parametrize("corpora", [None, ["ref", "comp1", "comp2"]])
-    def test_from_list_of_freqs(self, get_mock_freqs, corpora, constructor):
+    @pytest.mark.parametrize("corpus_names", [None, ["ref", "comp1", "comp2"]])
+    def test_from_list_of_freqs(self, get_mock_freqs, corpus_names, constructor):
         """Test initialization from a list of frequency dicts"""
         n_corpora = 3
         freqs = [get_mock_freqs() for _ in range(n_corpora)]
         expected_corpora = (
-            corpora if corpora is not None else [f"corpus{n}" for n in range(1, n_corpora + 1)]
+            corpus_names
+            if corpus_names is not None
+            else [f"corpus{n}" for n in range(1, n_corpora + 1)]
         )
 
-        catalog = constructor(freqs, corpora=corpora)
+        catalog = constructor(freqs, corpus_names=corpus_names)
 
         assert isinstance(catalog, Catalog)
         assert isinstance(catalog._comparisons, dict)
@@ -317,12 +323,12 @@ class TestConstructors:
     @pytest.mark.parametrize("corpora", [None, ["Lyndon B. Johnson", "George W. Bush"]])
     def test_from_wl_dataset(self, constructor, corpora):
         """Test initialization from a WordLevel Dataset"""
-        dataset = Dataset("presidential_speeches")
+        dataset = Dataset("presidential_speeches", corpora=corpora)
         token_col = dataset._token_col
         all_corpora = [c for c in dataset.as_df().columns if c != token_col]
         expected_corpora = corpora if corpora is not None else all_corpora
 
-        catalog = constructor(dataset, corpora=corpora)
+        catalog = constructor(dataset)
 
         assert isinstance(catalog, Catalog)
         assert isinstance(catalog._comparisons, dict)
@@ -341,33 +347,33 @@ class TestConstructors:
 
 class TestConstructorValidation:
     def test_from_polars_duplicate_freq_cols(self, df_mock, freq_cols, token_col):
-        catalog = Catalog(data=df_mock, token_col=token_col, corpora=freq_cols + freq_cols)
+        catalog = Catalog(data=df_mock, token_col=token_col, freq_cols=freq_cols + freq_cols)
 
         assert sorted(catalog._freq_cols) == sorted(freq_cols)
 
     def test_from_polars_invalid_freq_cols(self, df_mock, freq_cols, token_col):
         """Test that from_polars throws an error if not all the columns are specified"""
         with pytest.raises(
-            ValueError, match="`corpora` must be specified if providing a DataFrame"
+            ValueError, match="`freq_cols` must be specified if providing a DataFrame"
         ):
-            Catalog(data=df_mock, token_col=token_col, corpora=None)
+            Catalog(data=df_mock, token_col=token_col, freq_cols=None)
 
         with pytest.raises(KeyError, match="Frequency column not in provided dataframe"):
-            Catalog(data=df_mock, token_col=token_col, corpora=freq_cols + ["1000freq"])
+            Catalog(data=df_mock, token_col=token_col, freq_cols=freq_cols + ["1000freq"])
 
         for not_enough_cols in [[], [freq_cols[0]]]:
             with pytest.raises(ValueError, match="At least two frequency columns"):
-                Catalog(data=df_mock, token_col=token_col, corpora=not_enough_cols)
+                Catalog(data=df_mock, token_col=token_col, freq_cols=not_enough_cols)
 
     def test_from_polars_invalid_token_col(self, df_mock, freq_cols, token_col):
         """Test that from_polars throws an error if not all the columns are specified"""
         with pytest.raises(
             ValueError, match="`token_col` must be specified if providing a DataFrame"
         ):
-            Catalog(data=df_mock, token_col=None, corpora=freq_cols)
+            Catalog(data=df_mock, token_col=None, freq_cols=freq_cols)
 
         with pytest.raises(KeyError, match="Token column not in provided dataframe"):
-            Catalog(data=df_mock, token_col="wordcol", corpora=freq_cols)
+            Catalog(data=df_mock, token_col="wordcol", freq_cols=freq_cols)
 
     def test_from_dataframe_unsupported_type(self, freq_cols, token_col):
         """Objects that are not dataframes are rejected by `from_dataframe`."""
@@ -375,13 +381,13 @@ class TestConstructorValidation:
             Catalog.from_dataframe(
                 "not a dataframe",  # type: ignore[arg-type]
                 token_col=token_col,
-                corpora=freq_cols,
+                freq_cols=freq_cols,
             )
 
     def test_from_dataframe_invalid_token_col(self, df_mock, freq_cols, token_col):
         """Column validation is applied after the dataframe is converted to Polars."""
         with pytest.raises(KeyError, match="Token column not in provided dataframe"):
-            Catalog(data=df_mock.collect().to_pandas(), token_col="wordcol", corpora=freq_cols)
+            Catalog(data=df_mock.collect().to_pandas(), token_col="wordcol", freq_cols=freq_cols)
 
     def test_from_list_of_freqs_invalid(self, get_mock_freqs):
         """Test that from_list_of_freqs raises errors for invalid inputs"""
@@ -390,8 +396,8 @@ class TestConstructorValidation:
         with pytest.raises(ValueError, match="At least two frequency sets"):
             Catalog([mock])
 
-        with pytest.raises(ValueError, match="`freqs` and `corpora` must be the same length"):
-            Catalog([mock, mock], corpora=["only_one"])
+        with pytest.raises(ValueError, match="`freqs` and `corpus_names` must be the same length"):
+            Catalog([mock, mock], corpus_names=["only_one"])
 
         with pytest.raises(ValueError, match="There are no token frequencies"):
             Catalog([mock, {}])
@@ -499,12 +505,20 @@ class TestFromCorpora:
 
         assert catalog._freq_cols == {"a", "b"}
 
-    def test_catalog_ignores_corpora_arg_for_corpora(self):
+    def test_corpus_names_replace_own_names_and_name_unnamed(self):
+        corpora = [Corpus({"hi": 1}).alias("a"), Corpus({"hi": 2})]
+
+        data = from_corpora(corpora=corpora, corpus_names=["x", "y"])
+
+        assert list(data.corpora) == ["x", "y"]
+
+    @pytest.mark.parametrize("constructor", [Catalog, Catalog.from_corpora])
+    def test_catalog_names_corpora_by_corpus_names(self, constructor):
         corpora = [Corpus({"hi": 1}).alias("a"), Corpus({"hi": 2}).alias("b")]
 
-        catalog = Catalog(corpora, corpora=["x", "y"])
+        catalog = constructor(corpora, corpus_names=["x", "y"])
 
-        assert catalog._freq_cols == {"a", "b"}
+        assert list(catalog.corpora) == ["x", "y"]
 
 
 class TestCatalogCorpora:
@@ -531,7 +545,7 @@ class TestCatalogCorpora:
     def test_wide_frame_split_keeps_zero_freqs(self):
         df = pl.DataFrame({"word": ["hi", "bye"], "a": [0, 1], "b": [1, 1]})
 
-        catalog = Catalog(df, token_col="word", corpora=["a", "b"])
+        catalog = Catalog(df, token_col="word", freq_cols=["a", "b"])
 
         df_corpus = catalog.corpora["a"].df_corpus_freqs
         assert df_corpus.filter(pl.col(TOKEN_COL) == "hi")[FREQ_COL].to_list() == [0]

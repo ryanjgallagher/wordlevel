@@ -64,13 +64,13 @@ class TestExcludeTokens:
         """
         excluded = ["the", "ran"]
 
-        from_full = Catalog(df_mock, token_col=TOKEN_COL, corpora=["ref", "cmp"]).with_comparisons(
-            score_func(comp("ref", "cmp").exclude.tokens(excluded).score).alias("x")
-        )
+        from_full = Catalog(
+            df_mock, token_col=TOKEN_COL, freq_cols=["ref", "cmp"]
+        ).with_comparisons(score_func(comp("ref", "cmp").exclude.tokens(excluded).score).alias("x"))
         from_filtered = Catalog(
             df_mock.filter(~col(TOKEN_COL).is_in(excluded)),
             token_col=TOKEN_COL,
-            corpora=["ref", "cmp"],
+            freq_cols=["ref", "cmp"],
         ).with_comparisons(score_func(comp("ref", "cmp").score).alias("x"))
 
         assert_frame_equal(
@@ -712,7 +712,7 @@ class TestExclusionsRecord:
 
     def test_result_reports_the_exclusions(self, df_mock: pl.DataFrame) -> None:
         """A result carries the record, so a scored comparison shows what was left out of it."""
-        catalog = Catalog(df_mock, token_col=TOKEN_COL, corpora=["ref", "cmp"]).with_comparisons(
+        catalog = Catalog(df_mock, token_col=TOKEN_COL, freq_cols=["ref", "cmp"]).with_comparisons(
             comp("ref", "cmp").exclude.tokens(["the"]).score.frequency().alias("x")
         )
 
