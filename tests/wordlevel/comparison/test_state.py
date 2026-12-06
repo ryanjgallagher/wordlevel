@@ -10,6 +10,7 @@ from wordlevel.constants import (
     FREQ_REF_COL,
     NORMED_FREQ_CMP_COL,
     NORMED_FREQ_REF_COL,
+    TOKEN_COL,
 )
 
 
@@ -17,12 +18,12 @@ class TestComposePlans:
     def test_wrapping_plan_is_applied_to_the_base_plans_output(self) -> None:
         """Composing runs the base plan first and feeds its output to the wrapping plan."""
         composed = ComparisonExprState.compose_plans(
-            lambda df, token_col: df.with_columns(pl.lit(1).alias("first")),
-            lambda df, token_col: df.with_columns(pl.col("first").alias("second")),
+            lambda df: df.with_columns(pl.lit(1).alias("first")),
+            lambda df: df.with_columns(pl.col("first").alias("second")),
         )
 
-        assert composed(pl.DataFrame({"word": ["a"]}), "word").columns == [
-            "word",
+        assert composed(pl.DataFrame({TOKEN_COL: ["a"]})).columns == [
+            TOKEN_COL,
             "first",
             "second",
         ]
@@ -30,7 +31,7 @@ class TestComposePlans:
     def test_wrapping_plan_becomes_the_plan_when_there_is_no_base(self) -> None:
         """With nothing to compose onto, the wrapping plan is returned unchanged."""
 
-        def plan(df: pl.DataFrame, token_col: str) -> pl.DataFrame:
+        def plan(df: pl.DataFrame) -> pl.DataFrame:
             return df
 
         assert ComparisonExprState.compose_plans(None, plan) is plan
@@ -50,9 +51,7 @@ class TestResolve:
         seen: list[tuple[str, list[str]]] = []
 
         def record(name: str):
-            def plan(
-                df: pl.DataFrame | pl.LazyFrame, token_col: str
-            ) -> pl.DataFrame | pl.LazyFrame:
+            def plan(df: pl.DataFrame | pl.LazyFrame) -> pl.DataFrame | pl.LazyFrame:
                 seen.append((name, df.lazy().collect_schema().names()))
                 return df
 
@@ -66,19 +65,19 @@ class TestResolve:
             score_plan=record("score"),
         )
         df_result = state.resolve()(
-            pl.DataFrame({"word": ["a"], "ref": [1], "cmp": [2], "other": [3]}), "word"
+            pl.DataFrame({TOKEN_COL: ["a"], "ref": [1], "cmp": [2], "other": [3]})
         )
 
         # The join runs on the two selected corpora, before they are renormalized and before any
         # other corpus in the catalog could reach them, so exclusions can see the lexicon scores
-        assert seen[0] == ("lexicon_join", ["word", FREQ_REF_COL, FREQ_CMP_COL])
-        assert seen[1] == ("exclusion", ["word", FREQ_REF_COL, FREQ_CMP_COL])
+        assert seen[0] == ("lexicon_join", [TOKEN_COL, FREQ_REF_COL, FREQ_CMP_COL])
+        assert seen[1] == ("exclusion", [TOKEN_COL, FREQ_REF_COL, FREQ_CMP_COL])
 
         name, columns = seen[2]
         assert name == "score"
         assert NORMED_FREQ_REF_COL in columns and NORMED_FREQ_CMP_COL in columns
 
-        assert df_result.columns == ["word", "ref", "cmp", "ref__wl_normed", "cmp__wl_normed"]
+        assert df_result.columns == [TOKEN_COL, "ref", "cmp", "ref__wl_normed", "cmp__wl_normed"]
 
     def test_ranks_the_vocabulary_before_any_plan_of_the_users_narrows_it(self) -> None:
         """
@@ -89,9 +88,7 @@ class TestResolve:
         seen: list[tuple[str, list[str]]] = []
 
         def record(name: str):
-            def plan(
-                df: pl.DataFrame | pl.LazyFrame, token_col: str
-            ) -> pl.DataFrame | pl.LazyFrame:
+            def plan(df: pl.DataFrame | pl.LazyFrame) -> pl.DataFrame | pl.LazyFrame:
                 seen.append((name, df.lazy().collect_schema().names()))
                 return df
 
@@ -111,10 +108,10 @@ class TestResolve:
             exclusion_plan=record("exclusion"),
             score_plan=record("score"),
         )
-        state.resolve()(pl.DataFrame({"word": ["a"], "ref": [1], "cmp": [2]}), "word")
+        state.resolve()(pl.DataFrame({TOKEN_COL: ["a"], "ref": [1], "cmp": [2]}))
 
         expected = [
-            "word",
+            TOKEN_COL,
             FREQ_REF_COL,
             FREQ_CMP_COL,
             freq_rank_col(FREQ_REF_COL, "average"),
@@ -131,23 +128,25 @@ class TestResolve:
         A comparison's vocabulary is the one its two corpora use, not the catalog's, so a token
         another corpus contributed is dropped rather than carried as a row of zeros.
         """
-        df_mock = pl.DataFrame({"word": ["a", "b"], "ref": [1, 0], "cmp": [2, 0], "other": [0, 5]})
+        df_mock = pl.DataFrame(
+            {TOKEN_COL: ["a", "b"], "ref": [1, 0], "cmp": [2, 0], "other": [0, 5]}
+        )
 
-        df_result = comp("ref", "cmp").score.frequency()._state.resolve()(df_mock, "word")
+        df_result = comp("ref", "cmp").score.frequency()._state.resolve()(df_mock)
 
-        assert df_result["word"].to_list() == ["a"]
+        assert df_result[TOKEN_COL].to_list() == ["a"]
 
     def test_normalizing_before_scoring_matches_normalizing_after(self) -> None:
         """Normalization occupies its own plan, so the order it is called in does not matter."""
         df_mock = pl.DataFrame(
-            {"word": ["the", "cat", "dog"], "ref": [100, 50, 25], "cmp": [20, 30, 80]}
+            {TOKEN_COL: ["the", "cat", "dog"], "ref": [100, 50, 25], "cmp": [20, 30, 80]}
         )
         before = comp("ref", "cmp").normalize("total_diff").score.shannon_entropy()
         after = comp("ref", "cmp").score.shannon_entropy().normalize("total_diff")
 
         assert_frame_equal(
-            before._state.resolve()(df_mock, "word").lazy().collect(),
-            after._state.resolve()(df_mock, "word").lazy().collect(),
+            before._state.resolve()(df_mock).lazy().collect(),
+            after._state.resolve()(df_mock).lazy().collect(),
         )
 
     def test_invalid_normalization_for_a_later_scoring_method_raises(self) -> None:

@@ -2,7 +2,7 @@ import polars as pl
 import pytest
 from polars.testing import assert_frame_equal
 
-from wordlevel.constants import DOC_ID_COL, FREQ_COL, TOKEN
+from wordlevel.constants import DOC_ID_COL, FREQ_COL, TOKEN_COL
 from wordlevel.corpus.constructors import CorpusData
 from wordlevel.corpus.corpus import Corpus
 
@@ -10,7 +10,7 @@ from wordlevel.corpus.corpus import Corpus
 class TestConstructors:
     def test_from_corpus_data(self):
         """`CorpusData` is used as given."""
-        lf = pl.LazyFrame({DOC_ID_COL: [0], TOKEN: ["a"]})
+        lf = pl.LazyFrame({DOC_ID_COL: [0], TOKEN_COL: ["a"]})
 
         corpus = Corpus(CorpusData(lf=lf, name="named"))
 
@@ -38,7 +38,7 @@ class TestConstructors:
     def test_from_freqs(self, constructor):
         corpus = constructor({"a": 1, "b": 2})
 
-        assert corpus._lf.collect()[TOKEN].to_list() == ["a", "b"]
+        assert corpus._lf.collect()[TOKEN_COL].to_list() == ["a", "b"]
 
 
 class TestConstructorValidation:
@@ -68,8 +68,8 @@ class TestAccessors:
         df = pl.DataFrame({"doc": [1, 1, 2], "word": ["a", "b", "a"], "count": [1, 2, 3]})
         corpus = Corpus.from_polars(df, token_col="word", freq_col="count", doc_col="doc")
 
-        expected = pl.DataFrame({TOKEN: ["a", "b"], FREQ_COL: [4, 2]})
-        assert_frame_equal(corpus.df_corpus_freqs.sort(TOKEN), expected)
+        expected = pl.DataFrame({TOKEN_COL: ["a", "b"], FREQ_COL: [4, 2]})
+        assert_frame_equal(corpus.df_corpus_freqs.sort(TOKEN_COL), expected)
 
 
 class TestAlias:

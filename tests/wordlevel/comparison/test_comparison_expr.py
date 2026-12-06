@@ -21,7 +21,7 @@ def test_initialization_defaults() -> None:
 def test_with_state_populates_internal_fields() -> None:
     """Test that `_with_state` stores every internal field."""
 
-    def mock_function(df, token_col, normalization_suffix):
+    def mock_function(df):
         return df
 
     mock_plan = mock_function

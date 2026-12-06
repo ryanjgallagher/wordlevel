@@ -13,7 +13,7 @@ from wordlevel.catalog.constructors import (
     from_polars,
 )
 from wordlevel.comparison.comparison import Comparison
-from wordlevel.constants import FREQ_COL, TOKEN
+from wordlevel.constants import FREQ_COL, TOKEN_COL
 from wordlevel.corpus.corpus import Corpus
 from wordlevel.datasets.dataset import Dataset
 
@@ -148,8 +148,8 @@ class TestConstructors:
         assert len(catalog._comparisons) == 0
 
         assert_frame_equal(
-            catalog._df.select(TOKEN, *freq_cols).collect(),
-            df_mock.rename({token_col: TOKEN}).collect(),
+            catalog._df.select(TOKEN_COL, *freq_cols).collect(),
+            df_mock.rename({token_col: TOKEN_COL}).collect(),
             check_row_order=False,
             check_column_order=False,
         )
@@ -201,8 +201,8 @@ class TestConstructors:
         catalog = constructor(df_mock.collect().to_pandas(), token_col=token_col, corpora=freq_cols)
 
         assert_frame_equal(
-            catalog._df.select(TOKEN, *freq_cols).collect(),
-            df_mock.rename({token_col: TOKEN}).collect(),
+            catalog._df.select(TOKEN_COL, *freq_cols).collect(),
+            df_mock.rename({token_col: TOKEN_COL}).collect(),
             check_row_order=False,
             check_column_order=False,
         )
@@ -213,8 +213,8 @@ class TestConstructors:
         catalog = constructor(df_mock.collect().to_arrow(), token_col=token_col, corpora=freq_cols)
 
         assert_frame_equal(
-            catalog._df.select(TOKEN, *freq_cols).collect(),
-            df_mock.rename({token_col: TOKEN}).collect(),
+            catalog._df.select(TOKEN_COL, *freq_cols).collect(),
+            df_mock.rename({token_col: TOKEN_COL}).collect(),
             check_row_order=False,
             check_column_order=False,
         )
@@ -229,8 +229,8 @@ class TestConstructors:
         )
 
         assert_frame_equal(
-            catalog._df.select(TOKEN, *freq_cols).collect(),
-            df_mock.rename({token_col: TOKEN}).collect(),
+            catalog._df.select(TOKEN_COL, *freq_cols).collect(),
+            df_mock.rename({token_col: TOKEN_COL}).collect(),
             check_row_order=False,
             check_column_order=False,
         )
@@ -247,8 +247,8 @@ class TestConstructors:
         catalog = constructor(reader, token_col=token_col, corpora=freq_cols)
 
         assert_frame_equal(
-            catalog._df.select(TOKEN, *freq_cols).collect(),
-            df_mock.rename({token_col: TOKEN}).collect(),
+            catalog._df.select(TOKEN_COL, *freq_cols).collect(),
+            df_mock.rename({token_col: TOKEN_COL}).collect(),
             check_row_order=False,
             check_column_order=False,
         )
@@ -284,7 +284,7 @@ class TestConstructors:
 
         # Check all words from all corpora are present (outer join)
         all_words = set().union(*[f.keys() for f in freqs])
-        assert set(catalog.df[TOKEN].to_list()) == all_words
+        assert set(catalog.df[TOKEN_COL].to_list()) == all_words
 
         # Check no nulls in any frequency columns
         null_counts = catalog._df.select(pl.col(*expected_corpora).is_null().any()).collect().row(0)
@@ -307,7 +307,7 @@ class TestConstructors:
 
         # Check all words from all corpora are present (outer join)
         all_words = set().union(*[f.keys() for f in freqs.values()])
-        assert set(catalog.df[TOKEN].to_list()) == all_words
+        assert set(catalog.df[TOKEN_COL].to_list()) == all_words
 
         # Check no nulls in any frequency columns
         null_counts = catalog._df.select(pl.col(*corpora_names).is_null().any()).collect().row(0)
@@ -457,10 +457,12 @@ class TestFromCorpora:
             Corpus({"hi": 1, "hey": 2}).alias("a"),
             Corpus({"hi": 3, "bye": 4}).alias("b"),
         ]
-        df_wide = pl.DataFrame({TOKEN: ["hi", "hey", "bye"], "a": [1, 2, None], "b": [3, None, 4]})
+        df_wide = pl.DataFrame(
+            {TOKEN_COL: ["hi", "hey", "bye"], "a": [1, 2, None], "b": [3, None, 4]}
+        )
 
         data = from_corpora(corpora=corpora)
-        expected = from_polars(df=df_wide, token_col=TOKEN, freq_cols=["a", "b"])
+        expected = from_polars(df=df_wide, token_col=TOKEN_COL, freq_cols=["a", "b"])
 
         assert data.freq_cols == expected.freq_cols
         assert_frame_equal(data.df.collect(), expected.df.collect(), check_row_order=False)
@@ -532,4 +534,4 @@ class TestCatalogCorpora:
         catalog = Catalog(df, token_col="word", corpora=["a", "b"])
 
         df_corpus = catalog.corpora["a"].df_corpus_freqs
-        assert df_corpus.filter(pl.col(TOKEN) == "hi")[FREQ_COL].to_list() == [0]
+        assert df_corpus.filter(pl.col(TOKEN_COL) == "hi")[FREQ_COL].to_list() == [0]

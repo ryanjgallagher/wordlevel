@@ -9,6 +9,7 @@ from wordlevel.catalog.catalog import Catalog
 from wordlevel.comparison.comparison import ComparisonExpr, comp
 from wordlevel.comparison.core.exclude import ExcludeCorpus, RankTies
 from wordlevel.comparison.score import ComparisonScorer
+from wordlevel.constants import TOKEN_COL
 
 
 LEXICON = {"the": 1.0, "cat": 5.0, "dog": 2.0, "ran": 3.0}
@@ -22,7 +23,7 @@ def df_mock() -> pl.DataFrame:
     """A mock corpus frame where every token appears in both corpora."""
     return pl.DataFrame(
         {
-            "word": ["the", "cat", "dog", "ran"],
+            TOKEN_COL: ["the", "cat", "dog", "ran"],
             "ref": [100, 50, 25, 10],
             "cmp": [80, 30, 60, 20],
         }
@@ -63,11 +64,13 @@ class TestExcludeTokens:
         """
         excluded = ["the", "ran"]
 
-        from_full = Catalog(df_mock, token_col="word", corpora=["ref", "cmp"]).with_comparisons(
+        from_full = Catalog(df_mock, token_col=TOKEN_COL, corpora=["ref", "cmp"]).with_comparisons(
             score_func(comp("ref", "cmp").exclude.tokens(excluded).score).alias("x")
         )
         from_filtered = Catalog(
-            df_mock.filter(~col("word").is_in(excluded)), token_col="word", corpora=["ref", "cmp"]
+            df_mock.filter(~col(TOKEN_COL).is_in(excluded)),
+            token_col=TOKEN_COL,
+            corpora=["ref", "cmp"],
         ).with_comparisons(score_func(comp("ref", "cmp").score).alias("x"))
 
         assert_frame_equal(
@@ -83,8 +86,8 @@ class TestExcludeTokens:
         scored = comp("ref", "cmp").score.frequency()
 
         assert_frame_equal(
-            scored.exclude.tokens(["absent"])._state.resolve()(df_mock, "word"),
-            scored._state.resolve()(df_mock, "word"),
+            scored.exclude.tokens(["absent"])._state.resolve()(df_mock),
+            scored._state.resolve()(df_mock),
         )
 
     def test_excluding_more_than_once_removes_the_union(self, df_mock: pl.DataFrame) -> None:
@@ -94,10 +97,10 @@ class TestExcludeTokens:
             .exclude.tokens(["the"])
             .exclude.tokens(["cat"])
             .score.frequency()
-            ._state.resolve()(df_mock, "word")
+            ._state.resolve()(df_mock)
         )
 
-        assert df_result["word"].to_list() == ["dog", "ran"]
+        assert df_result[TOKEN_COL].to_list() == ["dog", "ran"]
 
     def test_excluding_before_scoring_matches_excluding_after(self, df_mock: pl.DataFrame) -> None:
         """
@@ -108,10 +111,10 @@ class TestExcludeTokens:
         before = comp("ref", "cmp").exclude.tokens(["the"]).score.proportion()
         after = comp("ref", "cmp").score.proportion().exclude.tokens(["the"])
 
-        df_before = before._state.resolve()(df_mock, "word")
+        df_before = before._state.resolve()(df_mock)
 
-        assert "the" not in df_before["word"].to_list()
-        assert_frame_equal(df_before, after._state.resolve()(df_mock, "word"))
+        assert "the" not in df_before[TOKEN_COL].to_list()
+        assert_frame_equal(df_before, after._state.resolve()(df_mock))
 
 
 class TestExcludeUnsharedTokens:
@@ -119,7 +122,7 @@ class TestExcludeUnsharedTokens:
         """`dog` is never used in the reference corpus and `ran` never in the comparison."""
         df_unshared = pl.DataFrame(
             {
-                "word": ["the", "cat", "dog", "ran"],
+                TOKEN_COL: ["the", "cat", "dog", "ran"],
                 "ref": [100, 50, 0, 10],
                 "cmp": [80, 30, 60, 0],
             }
@@ -129,8 +132,8 @@ class TestExcludeUnsharedTokens:
         by_name = comp("ref", "cmp").exclude.tokens(["dog", "ran"]).score.proportion()
 
         assert_frame_equal(
-            unshared._state.resolve()(df_unshared, "word"),
-            by_name._state.resolve()(df_unshared, "word"),
+            unshared._state.resolve()(df_unshared),
+            by_name._state.resolve()(df_unshared),
         )
 
     def test_corpora_sharing_every_token_are_left_alone(self, df_mock: pl.DataFrame) -> None:
@@ -138,8 +141,8 @@ class TestExcludeUnsharedTokens:
         scored = comp("ref", "cmp").score.proportion()
 
         assert_frame_equal(
-            scored.exclude.unshared_tokens()._state.resolve()(df_mock, "word"),
-            scored._state.resolve()(df_mock, "word"),
+            scored.exclude.unshared_tokens()._state.resolve()(df_mock),
+            scored._state.resolve()(df_mock),
         )
 
 
@@ -153,8 +156,8 @@ class TestExcludeByFrequency:
         by_tokens = comp("ref", "cmp").exclude.tokens(["the"])
 
         assert_frame_equal(
-            by_frequency.score.proportion()._state.resolve()(df_mock, "word"),
-            by_tokens.score.proportion()._state.resolve()(df_mock, "word"),
+            by_frequency.score.proportion()._state.resolve()(df_mock),
+            by_tokens.score.proportion()._state.resolve()(df_mock),
         )
 
     def test_less_than_excludes_the_rare_end(self, df_mock: pl.DataFrame) -> None:
@@ -163,10 +166,10 @@ class TestExcludeByFrequency:
             comp("ref", "cmp")
             .exclude.by_frequency(less_than=25)
             .score.frequency()
-            ._state.resolve()(df_mock, "word")
+            ._state.resolve()(df_mock)
         )
 
-        assert df_result["word"].to_list() == ["the", "cat", "dog"]
+        assert df_result[TOKEN_COL].to_list() == ["the", "cat", "dog"]
 
     def test_greater_than_excludes_the_common_end(self, df_mock: pl.DataFrame) -> None:
         """The bound is one-sided, so nothing below it is touched."""
@@ -174,10 +177,10 @@ class TestExcludeByFrequency:
             comp("ref", "cmp")
             .exclude.by_frequency(greater_than=30)
             .score.frequency()
-            ._state.resolve()(df_mock, "word")
+            ._state.resolve()(df_mock)
         )
 
-        assert df_result["word"].to_list() == ["dog", "ran"]
+        assert df_result[TOKEN_COL].to_list() == ["dog", "ran"]
 
     @pytest.mark.parametrize(
         "inclusive, expected",
@@ -191,10 +194,10 @@ class TestExcludeByFrequency:
             comp("ref", "cmp")
             .exclude.by_frequency(less_than=20, inclusive=inclusive)
             .score.frequency()
-            ._state.resolve()(df_mock, "word")
+            ._state.resolve()(df_mock)
         )
 
-        assert df_result["word"].to_list() == expected
+        assert df_result[TOKEN_COL].to_list() == expected
 
     def test_excluding_more_than_once_removes_the_union(self, df_mock: pl.DataFrame) -> None:
         """Each call composes onto the exclusions already in place, so the ranges accumulate."""
@@ -203,10 +206,10 @@ class TestExcludeByFrequency:
             .exclude.by_frequency(less_than=20)
             .exclude.by_frequency(greater_than=70)
             .score.frequency()
-            ._state.resolve()(df_mock, "word")
+            ._state.resolve()(df_mock)
         )
 
-        assert df_result["word"].to_list() == ["cat", "dog"]
+        assert df_result[TOKEN_COL].to_list() == ["cat", "dog"]
 
     @pytest.mark.parametrize(
         "corpus, expected",
@@ -229,10 +232,10 @@ class TestExcludeByFrequency:
             comp("ref", "cmp")
             .exclude.by_frequency(less_than=30, corpus=corpus)
             .score.frequency()
-            ._state.resolve()(df_mock, "word")
+            ._state.resolve()(df_mock)
         )
 
-        assert df_result["word"].to_list() == expected
+        assert df_result[TOKEN_COL].to_list() == expected
 
 
 class TestExcludeByProportion:
@@ -245,8 +248,8 @@ class TestExcludeByProportion:
         by_tokens = comp("ref", "cmp").exclude.tokens(["ran"])
 
         assert_frame_equal(
-            by_proportion.score.proportion()._state.resolve()(df_mock, "word"),
-            by_tokens.score.proportion()._state.resolve()(df_mock, "word"),
+            by_proportion.score.proportion()._state.resolve()(df_mock),
+            by_tokens.score.proportion()._state.resolve()(df_mock),
         )
 
     def test_proportions_are_taken_over_the_corpus_as_given(self, df_mock: pl.DataFrame) -> None:
@@ -262,12 +265,10 @@ class TestExcludeByProportion:
             comp("ref", "cmp").exclude.by_proportion(less_than=0.15).exclude.tokens(["the"])
         )
 
-        df_result = excluded_first.score.proportion()._state.resolve()(df_mock, "word")
+        df_result = excluded_first.score.proportion()._state.resolve()(df_mock)
 
-        assert df_result["word"].to_list() == ["cat", "dog"]
-        assert_frame_equal(
-            df_result, excluded_last.score.proportion()._state.resolve()(df_mock, "word")
-        )
+        assert df_result[TOKEN_COL].to_list() == ["cat", "dog"]
+        assert_frame_equal(df_result, excluded_last.score.proportion()._state.resolve()(df_mock))
 
     def test_proportions_do_not_depend_on_the_lexicons_coverage(
         self, df_mock: pl.DataFrame
@@ -281,10 +282,10 @@ class TestExcludeByProportion:
             comp("ref", "cmp")
             .exclude.by_proportion(less_than=0.15)
             .score.lexicon(lexicon={"cat": 5.0, "dog": 2.0, "ran": 3.0})
-            ._state.resolve()(df_mock, "word")
+            ._state.resolve()(df_mock)
         )
 
-        assert set(df_result["word"]) == {"cat", "dog"}
+        assert set(df_result[TOKEN_COL]) == {"cat", "dog"}
 
 
 class TestExcludeByRank:
@@ -294,10 +295,10 @@ class TestExcludeByRank:
             comp("ref", "cmp")
             .exclude.by_rank(within_rank=2)
             .score.frequency()
-            ._state.resolve()(df_mock, "word")
+            ._state.resolve()(df_mock)
         )
 
-        assert df_result["word"].to_list() == ["cat", "dog", "ran"]
+        assert df_result[TOKEN_COL].to_list() == ["cat", "dog", "ran"]
 
     def test_beyond_rank_excludes_the_least_frequently_used_end(
         self, df_mock: pl.DataFrame
@@ -307,10 +308,10 @@ class TestExcludeByRank:
             comp("ref", "cmp")
             .exclude.by_rank(beyond_rank=4)
             .score.frequency()
-            ._state.resolve()(df_mock, "word")
+            ._state.resolve()(df_mock)
         )
 
-        assert df_result["word"].to_list() == ["the", "cat", "dog"]
+        assert df_result[TOKEN_COL].to_list() == ["the", "cat", "dog"]
 
     def test_ranks_are_taken_over_the_corpus_as_given(self, df_mock: pl.DataFrame) -> None:
         """
@@ -321,10 +322,10 @@ class TestExcludeByRank:
         excluded_first = comp("ref", "cmp").exclude.tokens(["the"]).exclude.by_rank(beyond_rank=4)
         excluded_last = comp("ref", "cmp").exclude.by_rank(beyond_rank=4).exclude.tokens(["the"])
 
-        df_excluded_first = excluded_first.score.proportion()._state.resolve()(df_mock, "word")
-        df_excluded_last = excluded_last.score.proportion()._state.resolve()(df_mock, "word")
+        df_excluded_first = excluded_first.score.proportion()._state.resolve()(df_mock)
+        df_excluded_last = excluded_last.score.proportion()._state.resolve()(df_mock)
 
-        assert df_excluded_first["word"].to_list() == ["cat", "dog"]
+        assert df_excluded_first[TOKEN_COL].to_list() == ["cat", "dog"]
         assert_frame_equal(df_excluded_first, df_excluded_last)
 
     @pytest.mark.parametrize(
@@ -348,10 +349,10 @@ class TestExcludeByRank:
             comp("ref", "cmp")
             .exclude.by_rank(within_rank=2, corpus=corpus)
             .score.frequency()
-            ._state.resolve()(df_mock, "word")
+            ._state.resolve()(df_mock)
         )
 
-        assert df_result["word"].to_list() == expected
+        assert df_result[TOKEN_COL].to_list() == expected
 
     @pytest.mark.parametrize(
         "inclusive, expected", [(True, ["dog", "ran"]), (False, ["cat", "dog", "ran"])]
@@ -365,10 +366,10 @@ class TestExcludeByRank:
             comp("ref", "cmp")
             .exclude.by_rank(within_rank=2, corpus="reference", inclusive=inclusive)
             .score.frequency()
-            ._state.resolve()(df_mock, "word")
+            ._state.resolve()(df_mock)
         )
 
-        assert df_result["word"].to_list() == expected
+        assert df_result[TOKEN_COL].to_list() == expected
 
     @pytest.mark.parametrize(
         "tie_method, expected",
@@ -390,17 +391,17 @@ class TestExcludeByRank:
         and only a fractional bound can split a block off from an `average` rank.
         """
         df_tied = pl.DataFrame(
-            {"word": ["a", "b", "c", "d", "e"], "ref": [3, 3, 2, 2, 1], "cmp": [3, 3, 2, 2, 1]}
+            {TOKEN_COL: ["a", "b", "c", "d", "e"], "ref": [3, 3, 2, 2, 1], "cmp": [3, 3, 2, 2, 1]}
         )
 
         df_result = (
             comp("ref", "cmp")
             .exclude.by_rank(between=(1.5, 3.5), tie_method=tie_method)
             .score.frequency()
-            ._state.resolve()(df_tied, "word")
+            ._state.resolve()(df_tied)
         )
 
-        assert df_result["word"].to_list() == expected
+        assert df_result[TOKEN_COL].to_list() == expected
 
 
 class TestExcludeByRangeValidation:
@@ -502,8 +503,8 @@ class TestExcludeByLexiconScore:
         by_tokens = comp("ref", "cmp").exclude.tokens(["dog", "ran"])
 
         assert_frame_equal(
-            by_score.score.lexicon(lexicon=LEXICON)._state.resolve()(df_mock, "word"),
-            by_tokens.score.lexicon(lexicon=LEXICON)._state.resolve()(df_mock, "word"),
+            by_score.score.lexicon(lexicon=LEXICON)._state.resolve()(df_mock),
+            by_tokens.score.lexicon(lexicon=LEXICON)._state.resolve()(df_mock),
             check_row_order=False,
         )
 
@@ -513,10 +514,10 @@ class TestExcludeByLexiconScore:
             comp("ref", "cmp")
             .exclude.by_lexicon_score(less_than=2.0)
             .score.lexicon(lexicon=LEXICON)
-            ._state.resolve()(df_mock, "word")
+            ._state.resolve()(df_mock)
         )
 
-        assert set(df_result["word"]) == {"cat", "ran"}
+        assert set(df_result[TOKEN_COL]) == {"cat", "ran"}
 
     def test_greater_than_excludes_the_high_end(self, df_mock: pl.DataFrame) -> None:
         """The bound is one-sided, so nothing below it is touched."""
@@ -524,10 +525,10 @@ class TestExcludeByLexiconScore:
             comp("ref", "cmp")
             .exclude.by_lexicon_score(greater_than=3.0)
             .score.lexicon(lexicon=LEXICON)
-            ._state.resolve()(df_mock, "word")
+            ._state.resolve()(df_mock)
         )
 
-        assert set(df_result["word"]) == {"the", "dog"}
+        assert set(df_result[TOKEN_COL]) == {"the", "dog"}
 
     @pytest.mark.parametrize(
         "inclusive, expected", [(True, {"cat"}), (False, {"the", "cat", "ran"})]
@@ -540,10 +541,10 @@ class TestExcludeByLexiconScore:
             comp("ref", "cmp")
             .exclude.by_lexicon_score(between=(1.0, 3.0), inclusive=inclusive)
             .score.lexicon(lexicon=LEXICON)
-            ._state.resolve()(df_mock, "word")
+            ._state.resolve()(df_mock)
         )
 
-        assert set(df_result["word"]) == expected
+        assert set(df_result[TOKEN_COL]) == expected
 
     def test_excluding_more_than_once_removes_the_union(self, df_mock: pl.DataFrame) -> None:
         """Each call composes onto the exclusions already in place, so the ranges accumulate."""
@@ -552,10 +553,10 @@ class TestExcludeByLexiconScore:
             .exclude.by_lexicon_score(less_than=1.0)
             .exclude.by_lexicon_score(greater_than=5.0)
             .score.lexicon(lexicon=LEXICON)
-            ._state.resolve()(df_mock, "word")
+            ._state.resolve()(df_mock)
         )
 
-        assert set(df_result["word"]) == {"dog", "ran"}
+        assert set(df_result[TOKEN_COL]) == {"dog", "ran"}
 
     @pytest.mark.parametrize(
         "corpus, expected",
@@ -581,10 +582,10 @@ class TestExcludeByLexiconScore:
                 lexicon_reference={"the": 1.0, "cat": 5.0, "dog": 2.0, "ran": 3.0},
                 lexicon_comparison={"the": 1.0, "cat": 5.0, "dog": 5.0, "ran": 1.0},
             )
-            ._state.resolve()(df_mock, "word")
+            ._state.resolve()(df_mock)
         )
 
-        assert set(df_result["word"]) == expected
+        assert set(df_result[TOKEN_COL]) == expected
 
     def test_excluding_before_scoring_matches_excluding_after(self, df_mock: pl.DataFrame) -> None:
         """
@@ -599,8 +600,8 @@ class TestExcludeByLexiconScore:
         )
 
         assert_frame_equal(
-            before.score.lexicon(lexicon=LEXICON)._state.resolve()(df_mock, "word"),
-            after._state.resolve()(df_mock, "word"),
+            before.score.lexicon(lexicon=LEXICON)._state.resolve()(df_mock),
+            after._state.resolve()(df_mock),
             check_row_order=False,
         )
 
@@ -645,10 +646,10 @@ class TestExcludeByLexiconScoreValidation:
                 lexicon=LEXICON,
                 scored_in_one_lexicon=scored_in_one_lexicon,  # type: ignore[arg-type]
             )
-            ._state.resolve()(df_mock, "word")
+            ._state.resolve()(df_mock)
         )
 
-        assert set(df_result["word"]) == {"cat", "ran"}
+        assert set(df_result[TOKEN_COL]) == {"cat", "ran"}
 
 
 class TestExclusionsRecord:
@@ -711,7 +712,7 @@ class TestExclusionsRecord:
 
     def test_result_reports_the_exclusions(self, df_mock: pl.DataFrame) -> None:
         """A result carries the record, so a scored comparison shows what was left out of it."""
-        catalog = Catalog(df_mock, token_col="word", corpora=["ref", "cmp"]).with_comparisons(
+        catalog = Catalog(df_mock, token_col=TOKEN_COL, corpora=["ref", "cmp"]).with_comparisons(
             comp("ref", "cmp").exclude.tokens(["the"]).score.frequency().alias("x")
         )
 
