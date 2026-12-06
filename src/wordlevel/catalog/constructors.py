@@ -8,7 +8,7 @@ import polars as pl
 from narwhals.typing import IntoFrame
 from polars import col
 
-from wordlevel.constants import FREQ_COL, TOKEN
+from wordlevel.constants import FREQ_COL, TOKEN_COL
 from wordlevel.corpus.corpus import Corpus
 from wordlevel.datasets.dataset import Dataset
 from wordlevel.frames import to_polars
@@ -312,17 +312,17 @@ def from_corpora(corpora: Sequence[Corpus]) -> CatalogData:
         else:
             name = corpus.name
 
-        if name == TOKEN or "__wl_" in name:
+        if name == TOKEN_COL or "__wl_" in name:
             raise ValueError(f"`{name}` is a reserved name and cannot be used to name a corpus")
         if name in named_corpora:
             raise ValueError(f"Corpus names must be unique, but `{name}` is used more than once")
 
         named_corpora[name] = corpus
 
-    lf = pl.LazyFrame(schema={TOKEN: pl.String})
+    lf = pl.LazyFrame(schema={TOKEN_COL: pl.String})
     for name, corpus in named_corpora.items():
         lf_corpus = corpus._lf_corpus_freqs.rename({FREQ_COL: name})
-        lf = lf.join(lf_corpus, on=TOKEN, how="full", coalesce=True)
+        lf = lf.join(lf_corpus, on=TOKEN_COL, how="full", coalesce=True)
 
     freq_cols = list(named_corpora)
     lf = lf.with_columns(col(freq_cols).fill_null(0))

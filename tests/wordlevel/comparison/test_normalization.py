@@ -6,19 +6,23 @@ from polars.testing import assert_series_equal
 
 from wordlevel.comparison.comparison import ComparisonExpr, comp
 from wordlevel.comparison.score import ComparisonScorer
-from wordlevel.constants import NORMALIZATION_CONSTANT_COL, SCORE_COL
+from wordlevel.constants import NORMALIZATION_CONSTANT_COL, SCORE_COL, TOKEN_COL
 
 
 @pytest.fixture
 def df_mock() -> pl.DataFrame:
     """A mock corpus frame."""
-    return pl.DataFrame({"word": ["the", "cat", "dog"], "ref": [100, 50, 25], "cmp": [20, 30, 80]})
+    return pl.DataFrame(
+        {TOKEN_COL: ["the", "cat", "dog"], "ref": [100, 50, 25], "cmp": [20, 30, 80]}
+    )
 
 
 @pytest.fixture
 def df_equal() -> pl.DataFrame:
     """A mock corpus frame where both corpora are identical, so all contributions are zero."""
-    return pl.DataFrame({"word": ["the", "cat", "dog"], "ref": [100, 50, 25], "cmp": [100, 50, 25]})
+    return pl.DataFrame(
+        {TOKEN_COL: ["the", "cat", "dog"], "ref": [100, 50, 25], "cmp": [100, 50, 25]}
+    )
 
 
 class TestNormalizeMethod:
@@ -76,14 +80,14 @@ class TestNormalizeMethod:
 class TestNormalizedPlan:
     def test_normalization_constant_is_the_real_divisor(self, df_mock: pl.DataFrame) -> None:
         """The constant column holds the divisor computed from the un-normalized measure scores."""
-        raw = comp("ref", "cmp").score.shannon_entropy()._state.resolve()(df_mock, "word")
+        raw = comp("ref", "cmp").score.shannon_entropy()._state.resolve()(df_mock)
         expected = raw[SCORE_COL].abs().sum()
 
         normalized = (
             comp("ref", "cmp")
             .score.shannon_entropy()
             .normalize("total_diff")
-            ._state.resolve()(df_mock, "word")
+            ._state.resolve()(df_mock)
             .lazy()
             .collect()
         )
@@ -98,7 +102,7 @@ class TestNormalizedPlan:
             comp("ref", "cmp")
             .score.jensen_shannon_divergence()
             .normalize("total_diff")
-            ._state.resolve()(df_mock, "word")
+            ._state.resolve()(df_mock)
             .lazy()
             .collect()
         )
@@ -106,7 +110,7 @@ class TestNormalizedPlan:
             comp("ref", "cmp")
             .score.jensen_shannon_divergence()
             .normalize("net_diff")
-            ._state.resolve()(df_mock, "word")
+            ._state.resolve()(df_mock)
             .lazy()
             .collect()
         )
@@ -131,7 +135,7 @@ class TestNormalizedPlan:
         """A data-dependent zero divisor is caught when the plan runs (mirrors KLD validation)."""
         normalized = score_func(comp("ref", "cmp").score).normalize(by)  # type: ignore[arg-type]
         with pytest.raises(ValueError, match="zero"):
-            normalized._state.resolve()(df_equal, "word")
+            normalized._state.resolve()(df_equal)
 
     @pytest.mark.parametrize("check_nonzero", [True, False])
     def test_nonzero_divisor_normalizes_whether_or_not_checked(
@@ -143,7 +147,7 @@ class TestNormalizedPlan:
         """
         normalized = comp("ref", "cmp").score.frequency().normalize("total_diff", check_nonzero)
 
-        df_normalized = normalized._state.resolve()(df_mock, "word").lazy().collect()
+        df_normalized = normalized._state.resolve()(df_mock).lazy().collect()
 
         assert df_normalized[SCORE_COL].abs().sum() == pytest.approx(1.0)
 
@@ -158,7 +162,7 @@ class TestNormalizedPlan:
             comp("ref", "cmp").score.frequency().normalize("total_diff", check_nonzero=False)
         )
 
-        normalized._state.resolve()(df_equal, "word").lazy().collect()
+        normalized._state.resolve()(df_equal).lazy().collect()
 
 
 class TestCheckNonzeroLaziness:
@@ -166,7 +170,7 @@ class TestCheckNonzeroLaziness:
     def lf_uncollectable(self) -> pl.LazyFrame:
         """A mock corpus frame whose strict cast of `"x"` fails only when it is collected."""
         return pl.LazyFrame(
-            {"word": ["the", "cat"], "ref": ["100", "x"], "cmp": [20, 30]}
+            {TOKEN_COL: ["the", "cat"], "ref": ["100", "x"], "cmp": [20, 30]}
         ).with_columns(pl.col("ref").cast(pl.Int64))
 
     def test_check_nonzero_collects_the_plan(self, lf_uncollectable: pl.LazyFrame) -> None:
@@ -176,7 +180,7 @@ class TestCheckNonzeroLaziness:
         )
 
         with pytest.raises(pl.exceptions.InvalidOperationError):
-            normalized._state.resolve()(lf_uncollectable, "word")
+            normalized._state.resolve()(lf_uncollectable)
 
     def test_plan_stays_lazy_without_check_nonzero(self, lf_uncollectable: pl.LazyFrame) -> None:
         """Without the check, the plan does not collect, so the failing query never runs."""
@@ -184,4 +188,4 @@ class TestCheckNonzeroLaziness:
             comp("ref", "cmp").score.frequency().normalize("total_diff", check_nonzero=False)
         )
 
-        normalized._state.resolve()(lf_uncollectable, "word")
+        normalized._state.resolve()(lf_uncollectable)

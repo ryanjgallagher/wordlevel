@@ -6,7 +6,7 @@ import pytest
 from narwhals.typing import IntoFrame
 from polars.testing import assert_frame_equal
 
-from wordlevel.constants import DOC_ID_COL, FREQ_COL, TOKEN
+from wordlevel.constants import DOC_ID_COL, FREQ_COL, TOKEN_COL
 from wordlevel.corpus.constructors import (
     from_corpus,
     from_dataframe,
@@ -39,7 +39,7 @@ class TestFromPolars:
         data = from_polars(df=df, token_col="word", freq_col="count", doc_col="doc")
 
         expected = pl.DataFrame(
-            {DOC_ID_COL: ["d1", "d1", "d2"], TOKEN: ["a", "b", "a"], FREQ_COL: [1, 2, 3]},
+            {DOC_ID_COL: ["d1", "d1", "d2"], TOKEN_COL: ["a", "b", "a"], FREQ_COL: [1, 2, 3]},
             schema_overrides={FREQ_COL: pl.Int64},
         )
         assert_frame_equal(data.lf.collect(), expected)
@@ -79,7 +79,7 @@ class TestFromPolars:
 
         data = from_polars(df=df, token_col="word", freq_col="count")
 
-        assert data.lf.collect()[TOKEN].to_list() == ["a"]
+        assert data.lf.collect()[TOKEN_COL].to_list() == ["a"]
 
     @pytest.mark.parametrize(
         ("doc", "word", "count", "match"),
@@ -120,14 +120,14 @@ class TestFromDataframe:
 
         data = from_dataframe(df=to_native(df), token_col="word", freq_col="count")
 
-        assert data.lf.collect()[TOKEN].to_list() == ["a", "b"]
+        assert data.lf.collect()[TOKEN_COL].to_list() == ["a", "b"]
 
 
 class TestFromFreqs:
     def test_produces_canonical_frame(self):
         data = from_freqs({"a": 1, "b": 2})
 
-        expected = pl.DataFrame({DOC_ID_COL: [0, 0], TOKEN: ["a", "b"], FREQ_COL: [1, 2]})
+        expected = pl.DataFrame({DOC_ID_COL: [0, 0], TOKEN_COL: ["a", "b"], FREQ_COL: [1, 2]})
         assert_frame_equal(data.lf.collect(), expected)
 
     def test_float_values_raise(self):

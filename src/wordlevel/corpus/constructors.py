@@ -8,7 +8,7 @@ import polars as pl
 from narwhals.typing import IntoFrame
 from polars import col
 
-from wordlevel.constants import DOC_ID_COL, FREQ_COL, TOKEN
+from wordlevel.constants import DOC_ID_COL, FREQ_COL, TOKEN_COL
 from wordlevel.frames import to_polars
 
 
@@ -116,7 +116,7 @@ def from_polars(
         df.lazy()
         .select(
             doc_id.alias(DOC_ID_COL),
-            col(token_col).alias(TOKEN),
+            col(token_col).alias(TOKEN_COL),
             col(freq_col).cast(pl.Int64).alias(FREQ_COL),
         )
         .filter(col(FREQ_COL).is_not_null())
@@ -207,11 +207,11 @@ def from_freqs(freqs: Mapping[str, int], validate: bool = False) -> CorpusData:
 
     tokens, token_freqs = zip(*freqs.items())
     lf = pl.LazyFrame(
-        {TOKEN: list(tokens), FREQ_COL: list(token_freqs)},
-        schema_overrides={TOKEN: pl.String},
+        {TOKEN_COL: list(tokens), FREQ_COL: list(token_freqs)},
+        schema_overrides={TOKEN_COL: pl.String},
     )
 
-    return from_polars(df=lf, token_col=TOKEN, freq_col=FREQ_COL, validate=validate)
+    return from_polars(df=lf, token_col=TOKEN_COL, freq_col=FREQ_COL, validate=validate)
 
 
 def _validate_doc_freqs(df: pl.DataFrame) -> None:
@@ -220,12 +220,12 @@ def _validate_doc_freqs(df: pl.DataFrame) -> None:
     frequencies, and null tokens or document IDs.
     """
     df_checks = (
-        df.group_by(DOC_ID_COL, TOKEN)
+        df.group_by(DOC_ID_COL, TOKEN_COL)
         .agg(pl.len().alias("n_rows"), col(FREQ_COL).min().alias("min_freq"))
         .select(
             (col("n_rows") > 1).any().alias("token_is_duplicated"),
             (col("min_freq") < 0).any().alias("freq_is_negative"),
-            col(TOKEN).is_null().any().alias("token_is_null"),
+            col(TOKEN_COL).is_null().any().alias("token_is_null"),
             col(DOC_ID_COL).is_null().any().alias("doc_id_is_null"),
         )
     )
