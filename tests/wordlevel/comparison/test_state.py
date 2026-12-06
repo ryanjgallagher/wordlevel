@@ -45,8 +45,8 @@ class TestResolve:
 
     def test_runs_the_comparisons_own_plans_around_the_users(self) -> None:
         """
-        The comparison selects and renormalizes the two corpora before any plan of the user's
-        scores them, and renames the columns back afterward.
+        The comparison renormalizes the two corpora before any plan of the user's scores them, and
+        renames the columns back afterward.
         """
         seen: list[tuple[str, list[str]]] = []
 
