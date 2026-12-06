@@ -77,6 +77,16 @@ class TestWithComparisons:
         assert "comp3" in catalog_new.comparisons
         assert len(catalog_new.comparisons) == 3
 
+    @pytest.mark.parametrize("reference, comparison", [("missing", "freq2"), ("freq1", "missing")])
+    def test_with_comparisons_raises_for_a_corpus_not_in_the_catalog(
+        self, catalog, reference, comparison
+    ) -> None:
+        """A comparison names its corpora, so both have to be in the catalog."""
+        expr = comp(reference, comparison).score.proportion()
+
+        with pytest.raises(KeyError, match="missing"):
+            catalog.with_comparisons(expr)
+
 
 # ============================================================================
 # Test accessing properties of the catalog
