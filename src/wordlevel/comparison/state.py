@@ -8,12 +8,7 @@ import polars as pl
 from wordlevel.comparison.core.exclude import rank_freqs
 from wordlevel.comparison.core.normalization import NormalizeBy
 from wordlevel.comparison.core.score.attribution import ATTRIBUTION_TYPE
-from wordlevel.comparison.core.state import (
-    renormalize_freqs,
-    restore_corpus_names,
-    select_corpora,
-)
-from wordlevel.constants import TOKEN_COL
+from wordlevel.comparison.core.state import renormalize_freqs, restore_corpus_names
 
 
 class PlanStage(Protocol):
@@ -124,9 +119,9 @@ class ComparisonExprState:
 
         The transformation plans are always composed in the same order, regardless of the order in
         which the user called the operations that populated them. Alongside the plans the user's
-        operations populate, the comparison contributes three plans of its own: it selects the two
-        corpora being compared, renormalizes their frequencies once the vocabulary is settled, and
-        renames their columns back to names derived from the corpora.
+        operations populate, the comparison contributes two plans of its own: it renormalizes the
+        corpora's frequencies once the vocabulary is settled, and renames their columns back to
+        names derived from the corpora.
 
         Returns:
             A plan applying every populated plan of the comparison in the specified order
@@ -144,14 +139,6 @@ class ComparisonExprState:
         if "lexicon_score" in self.exclusions:
             self.validate_lexicon_score_exclusion()
 
-        def select_corpora_plan(df: pl.DataFrame | pl.LazyFrame) -> pl.DataFrame | pl.LazyFrame:
-            return select_corpora(
-                df=df,
-                token_col=TOKEN_COL,
-                freqs_ref_col=self.reference,
-                freqs_cmp_col=self.comparison,
-            )
-
         def renormalize_plan(df: pl.DataFrame | pl.LazyFrame) -> pl.DataFrame | pl.LazyFrame:
             return renormalize_freqs(df)
 
@@ -167,7 +154,6 @@ class ComparisonExprState:
         plans = [
             plan
             for plan in (
-                select_corpora_plan,
                 # Excluding by proportion needs normalized frequencies before narrowing the vocab
                 renormalize_plan if "proportion" in self.exclusions else None,
                 # Excluding by rank needs frequency ranks before narrowing the vocabulary

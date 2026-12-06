@@ -2,27 +2,23 @@ from collections.abc import Callable
 
 import polars as pl
 import pytest
-from polars.testing import assert_series_equal
+from polars.testing import assert_frame_equal
 
-from wordlevel.comparison.comparison import ComparisonExpr, comp
+from wordlevel.comparison.comparison import Comparison, ComparisonExpr, comp
 from wordlevel.comparison.score import ComparisonScorer
-from wordlevel.constants import NORMALIZATION_CONSTANT_COL, SCORE_COL, TOKEN_COL
+from wordlevel.constants import FREQ_COL, NORMALIZATION_CONSTANT_COL, SCORE_COL, TOKEN_COL
 
 
 @pytest.fixture
-def df_mock() -> pl.DataFrame:
-    """A mock corpus frame."""
-    return pl.DataFrame(
-        {TOKEN_COL: ["the", "cat", "dog"], "ref": [100, 50, 25], "cmp": [20, 30, 80]}
-    )
+def df_ref() -> pl.DataFrame:
+    """Token frequencies of the reference corpus."""
+    return pl.DataFrame({TOKEN_COL: ["the", "cat", "dog"], FREQ_COL: [100, 50, 25]})
 
 
 @pytest.fixture
-def df_equal() -> pl.DataFrame:
-    """A mock corpus frame where both corpora are identical, so all contributions are zero."""
-    return pl.DataFrame(
-        {TOKEN_COL: ["the", "cat", "dog"], "ref": [100, 50, 25], "cmp": [100, 50, 25]}
-    )
+def df_cmp() -> pl.DataFrame:
+    """Token frequencies of the comparison corpus."""
+    return pl.DataFrame({TOKEN_COL: ["the", "cat", "dog"], FREQ_COL: [20, 30, 80]})
 
 
 class TestNormalizeMethod:
@@ -78,43 +74,38 @@ class TestNormalizeMethod:
 
 
 class TestNormalizedPlan:
-    def test_normalization_constant_is_the_real_divisor(self, df_mock: pl.DataFrame) -> None:
+    def test_normalization_constant_is_the_real_divisor(
+        self, df_ref: pl.DataFrame, df_cmp: pl.DataFrame
+    ) -> None:
         """The constant column holds the divisor computed from the un-normalized measure scores."""
-        raw = comp("ref", "cmp").score.shannon_entropy()._state.resolve()(df_mock)
+        raw = Comparison.from_expr(comp("ref", "cmp").score.shannon_entropy(), df_ref, df_cmp).df
         expected = raw[SCORE_COL].abs().sum()
 
-        normalized = (
-            comp("ref", "cmp")
-            .score.shannon_entropy()
-            .normalize("total_diff")
-            ._state.resolve()(df_mock)
-            .lazy()
-            .collect()
-        )
+        normalized = Comparison.from_expr(
+            comp("ref", "cmp").score.shannon_entropy().normalize("total_diff"), df_ref, df_cmp
+        ).df
 
         assert normalized[NORMALIZATION_CONSTANT_COL].unique().item() == pytest.approx(expected)
 
     def test_total_diff_equals_net_diff_for_nonnegative_measure(
-        self, df_mock: pl.DataFrame
+        self, df_ref: pl.DataFrame, df_cmp: pl.DataFrame
     ) -> None:
         """For an inherently non-negative measure the two strategies coincide."""
-        total_diff = (
-            comp("ref", "cmp")
-            .score.jensen_shannon_divergence()
-            .normalize("total_diff")
-            ._state.resolve()(df_mock)
-            .lazy()
-            .collect()
+        total_diff = Comparison.from_expr(
+            comp("ref", "cmp").score.jensen_shannon_divergence().normalize("total_diff"),
+            df_ref,
+            df_cmp,
+        ).df
+        net_diff = Comparison.from_expr(
+            comp("ref", "cmp").score.jensen_shannon_divergence().normalize("net_diff"),
+            df_ref,
+            df_cmp,
+        ).df
+        assert_frame_equal(
+            total_diff.select(TOKEN_COL, SCORE_COL),
+            net_diff.select(TOKEN_COL, SCORE_COL),
+            check_row_order=False,
         )
-        net_diff = (
-            comp("ref", "cmp")
-            .score.jensen_shannon_divergence()
-            .normalize("net_diff")
-            ._state.resolve()(df_mock)
-            .lazy()
-            .collect()
-        )
-        assert_series_equal(total_diff[SCORE_COL], net_diff[SCORE_COL])
 
     @pytest.mark.parametrize(
         "score_func, by",
@@ -128,64 +119,69 @@ class TestNormalizedPlan:
     )
     def test_zero_divisor_raises_when_planned(
         self,
-        df_equal: pl.DataFrame,
+        df_ref: pl.DataFrame,
         score_func: Callable[[ComparisonScorer], ComparisonExpr],
         by: str,
     ) -> None:
-        """A data-dependent zero divisor is caught when the plan runs (mirrors KLD validation)."""
+        """
+        A data-dependent zero divisor is caught when the plan runs (mirrors KLD validation). The
+        reference corpus is compared against itself, so every contribution is zero.
+        """
         normalized = score_func(comp("ref", "cmp").score).normalize(by)  # type: ignore[arg-type]
         with pytest.raises(ValueError, match="zero"):
-            normalized._state.resolve()(df_equal)
+            Comparison.from_expr(normalized, df_ref, df_ref)
 
     @pytest.mark.parametrize("check_nonzero", [True, False])
     def test_nonzero_divisor_normalizes_whether_or_not_checked(
-        self, df_mock: pl.DataFrame, check_nonzero: bool
+        self, df_ref: pl.DataFrame, df_cmp: pl.DataFrame, check_nonzero: bool
     ) -> None:
         """
-        The corpora in `df_mock` differ, so the divisor is nonzero and the scores normalize whether
-        or not the divisor is checked.
+        The corpora differ, so the divisor is nonzero and the scores normalize whether or not the
+        divisor is checked.
         """
         normalized = comp("ref", "cmp").score.frequency().normalize("total_diff", check_nonzero)
 
-        df_normalized = normalized._state.resolve()(df_mock).lazy().collect()
+        df_normalized = Comparison.from_expr(normalized, df_ref, df_cmp).df
 
         assert df_normalized[SCORE_COL].abs().sum() == pytest.approx(1.0)
 
-    def test_zero_divisor_does_not_raise_without_check_nonzero(
-        self, df_equal: pl.DataFrame
-    ) -> None:
+    def test_zero_divisor_does_not_raise_without_check_nonzero(self, df_ref: pl.DataFrame) -> None:
         """
-        The corpora in `df_equal` are identical, so the divisor is zero, which does not raise when
-        it is not checked.
+        The reference corpus is compared against itself, so the divisor is zero, which does not
+        raise when it is not checked.
         """
         normalized = (
             comp("ref", "cmp").score.frequency().normalize("total_diff", check_nonzero=False)
         )
 
-        normalized._state.resolve()(df_equal).lazy().collect()
+        _ = Comparison.from_expr(normalized, df_ref, df_ref).df
 
 
 class TestCheckNonzeroLaziness:
     @pytest.fixture
     def lf_uncollectable(self) -> pl.LazyFrame:
         """A mock corpus frame whose strict cast of `"x"` fails only when it is collected."""
-        return pl.LazyFrame(
-            {TOKEN_COL: ["the", "cat"], "ref": ["100", "x"], "cmp": [20, 30]}
-        ).with_columns(pl.col("ref").cast(pl.Int64))
+        return pl.LazyFrame({TOKEN_COL: ["the", "cat"], FREQ_COL: ["100", "x"]}).with_columns(
+            pl.col(FREQ_COL).cast(pl.Int64)
+        )
 
-    def test_check_nonzero_collects_the_plan(self, lf_uncollectable: pl.LazyFrame) -> None:
+    def test_check_nonzero_collects_the_plan(
+        self, lf_uncollectable: pl.LazyFrame, df_cmp: pl.DataFrame
+    ) -> None:
         """Checking for a zero divisor collects the plan, so the failing query runs."""
         normalized = (
             comp("ref", "cmp").score.frequency().normalize("total_diff", check_nonzero=True)
         )
 
         with pytest.raises(pl.exceptions.InvalidOperationError):
-            normalized._state.resolve()(lf_uncollectable)
+            Comparison.from_expr(normalized, lf_uncollectable, df_cmp)
 
-    def test_plan_stays_lazy_without_check_nonzero(self, lf_uncollectable: pl.LazyFrame) -> None:
+    def test_plan_stays_lazy_without_check_nonzero(
+        self, lf_uncollectable: pl.LazyFrame, df_cmp: pl.DataFrame
+    ) -> None:
         """Without the check, the plan does not collect, so the failing query never runs."""
         normalized = (
             comp("ref", "cmp").score.frequency().normalize("total_diff", check_nonzero=False)
         )
 
-        normalized._state.resolve()(lf_uncollectable)
+        Comparison.from_expr(normalized, lf_uncollectable, df_cmp)

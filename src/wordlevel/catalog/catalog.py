@@ -400,11 +400,25 @@ class Catalog:
 
         Returns:
             The catalog with the comparisons added to it
+
+        Raises:
+            KeyError: If a comparison's reference or comparison corpus is not in the catalog.
         """
         catalog = self.__class__(self)
 
         for expr in exprs:
-            result = Comparison.from_expr(expr=expr, df=self._df)
+            reference = expr._state.reference
+            comparison = expr._state.comparison
+
+            for name in (reference, comparison):
+                if name not in self._corpora:
+                    raise KeyError(f"Corpus not in catalog: {name!r}")
+
+            result = Comparison.from_expr(
+                expr=expr,
+                df_ref=self._corpora[reference]._lf_corpus_freqs,
+                df_cmp=self._corpora[comparison]._lf_corpus_freqs,
+            )
             catalog._comparisons[result.alias] = result
 
         return catalog

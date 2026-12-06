@@ -8,11 +8,12 @@ import polars as pl
 
 from wordlevel.comparison.core.normalization import NormalizeBy
 from wordlevel.comparison.core.score.attribution import ATTRIBUTION_LABELS, ATTRIBUTION_TYPE
+from wordlevel.comparison.core.state import join_corpora
 from wordlevel.comparison.exclude import ComparisonExcluder
 from wordlevel.comparison.normalization import make_normalized_plan
 from wordlevel.comparison.score import ComparisonScorer
 from wordlevel.comparison.state import ComparisonExprState
-from wordlevel.constants import NORMALIZATION_CONSTANT_COL
+from wordlevel.constants import FREQ_COL, NORMALIZATION_CONSTANT_COL, TOKEN_COL
 
 
 class ComparisonExpr:
@@ -268,18 +269,22 @@ class Comparison:
     def from_expr(
         cls,
         expr: ComparisonExpr,
-        df: pl.DataFrame | pl.LazyFrame,
+        df_ref: pl.DataFrame | pl.LazyFrame,
+        df_cmp: pl.DataFrame | pl.LazyFrame,
     ) -> Self:
         """
-        Creates a `Comparison` from a `ComparisonExpr` by applying the expression's plan to the
-        corpus data in a catalog.
+        Creates a `Comparison` from a `ComparisonExpr` by joining the token frequencies of its
+        reference and comparison corpora and applying the expression's plan to them.
 
         Args:
             expr:
                 The comparison expression to score
-            df:
-                The dataframe representing the corpus data to score. Its tokens are in the
-                `"token"` column
+            df_ref:
+                The token frequencies of the reference corpus, with one row per token. Its tokens
+                are in the `"token"` column and their frequencies are in the `"frequency"` column
+            df_cmp:
+                The token frequencies of the comparison corpus, with one row per token. Its tokens
+                are in the `"token"` column and their frequencies are in the `"frequency"` column
 
         Returns:
             A new `Comparison` with the scored data
@@ -305,8 +310,15 @@ class Comparison:
                 "`attributed_by` is None"
             )
 
+        lf_joined = join_corpora(
+            df_ref=df_ref,
+            df_cmp=df_cmp,
+            token_col=TOKEN_COL,
+            freq_col=FREQ_COL,
+        )
+
         return cls(
-            _lf=resolved_plan(df).lazy(),
+            _lf=resolved_plan(lf_joined).lazy(),
             reference=state.reference,
             comparison=state.comparison,
             alias=state.alias,

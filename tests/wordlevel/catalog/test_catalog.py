@@ -6,7 +6,7 @@ import pytest
 from polars.testing import assert_frame_equal
 
 from wordlevel.catalog.catalog import Catalog
-from wordlevel.comparison.comparison import comp
+from wordlevel.comparison.comparison import Comparison, comp
 from wordlevel.constants import RANK_COL, SCORE_COL, TOKEN_COL
 from wordlevel.corpus.corpus import Corpus
 from wordlevel.plots.plotter import Plotter
@@ -76,6 +76,32 @@ class TestWithComparisons:
         assert "comp2" in catalog_new.comparisons
         assert "comp3" in catalog_new.comparisons
         assert len(catalog_new.comparisons) == 3
+
+    def test_with_comparisons_scores_the_corpora_it_names(self, catalog) -> None:
+        """
+        The comparison is scored on the catalog's corpora that it names, the reference as the
+        reference and the comparison as the comparison.
+        """
+        expr = comp("freq3", "freq1").score.frequency().alias("test_comp")
+
+        result = catalog.with_comparisons(expr).comparisons["test_comp"]
+        expected = Comparison.from_expr(
+            expr,
+            df_ref=catalog.corpora["freq3"].df_corpus_freqs,
+            df_cmp=catalog.corpora["freq1"].df_corpus_freqs,
+        )
+
+        assert_frame_equal(result.df, expected.df, check_row_order=False)
+
+    @pytest.mark.parametrize("reference, comparison", [("missing", "freq2"), ("freq1", "missing")])
+    def test_with_comparisons_raises_for_a_corpus_not_in_the_catalog(
+        self, catalog, reference, comparison
+    ) -> None:
+        """A comparison names its corpora, so both have to be in the catalog."""
+        expr = comp(reference, comparison).score.proportion()
+
+        with pytest.raises(KeyError, match="missing"):
+            catalog.with_comparisons(expr)
 
 
 # ============================================================================

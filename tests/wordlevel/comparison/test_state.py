@@ -45,8 +45,8 @@ class TestResolve:
 
     def test_runs_the_comparisons_own_plans_around_the_users(self) -> None:
         """
-        The comparison selects and renormalizes the two corpora before any plan of the user's
-        scores them, and renames the columns back afterward.
+        The comparison renormalizes the two corpora before any plan of the user's scores them, and
+        renames the columns back afterward.
         """
         seen: list[tuple[str, list[str]]] = []
 
@@ -65,11 +65,11 @@ class TestResolve:
             score_plan=record("score"),
         )
         df_result = state.resolve()(
-            pl.DataFrame({TOKEN_COL: ["a"], "ref": [1], "cmp": [2], "other": [3]})
+            pl.DataFrame({TOKEN_COL: ["a"], FREQ_REF_COL: [1], FREQ_CMP_COL: [2]})
         )
 
-        # The join runs on the two selected corpora, before they are renormalized and before any
-        # other corpus in the catalog could reach them, so exclusions can see the lexicon scores
+        # The join runs before the corpora are renormalized, so exclusions can see the lexicon
+        # scores
         assert seen[0] == ("lexicon_join", [TOKEN_COL, FREQ_REF_COL, FREQ_CMP_COL])
         assert seen[1] == ("exclusion", [TOKEN_COL, FREQ_REF_COL, FREQ_CMP_COL])
 
@@ -108,7 +108,7 @@ class TestResolve:
             exclusion_plan=record("exclusion"),
             score_plan=record("score"),
         )
-        state.resolve()(pl.DataFrame({TOKEN_COL: ["a"], "ref": [1], "cmp": [2]}))
+        state.resolve()(pl.DataFrame({TOKEN_COL: ["a"], FREQ_REF_COL: [1], FREQ_CMP_COL: [2]}))
 
         expected = [
             TOKEN_COL,
@@ -123,23 +123,14 @@ class TestResolve:
         assert seen[0] == ("lexicon_join", expected)
         assert seen[1] == ("exclusion", expected)
 
-    def test_drops_tokens_that_neither_corpus_uses(self) -> None:
-        """
-        A comparison's vocabulary is the one its two corpora use, not the catalog's, so a token
-        another corpus contributed is dropped rather than carried as a row of zeros.
-        """
-        df_mock = pl.DataFrame(
-            {TOKEN_COL: ["a", "b"], "ref": [1, 0], "cmp": [2, 0], "other": [0, 5]}
-        )
-
-        df_result = comp("ref", "cmp").score.frequency()._state.resolve()(df_mock)
-
-        assert df_result[TOKEN_COL].to_list() == ["a"]
-
     def test_normalizing_before_scoring_matches_normalizing_after(self) -> None:
         """Normalization occupies its own plan, so the order it is called in does not matter."""
         df_mock = pl.DataFrame(
-            {TOKEN_COL: ["the", "cat", "dog"], "ref": [100, 50, 25], "cmp": [20, 30, 80]}
+            {
+                TOKEN_COL: ["the", "cat", "dog"],
+                FREQ_REF_COL: [100, 50, 25],
+                FREQ_CMP_COL: [20, 30, 80],
+            }
         )
         before = comp("ref", "cmp").normalize("total_diff").score.shannon_entropy()
         after = comp("ref", "cmp").score.shannon_entropy().normalize("total_diff")
