@@ -182,36 +182,30 @@ def from_dataframe(
     )
 
 
-def from_wl_dataset(data: Dataset, corpora: Collection[str] | None = None) -> CatalogData:
+def from_wl_dataset(data: Dataset) -> CatalogData:
     """
     Creates the data for a new catalog from a wl.Dataset
 
     Args:
         data:
-            A WordLevel dataset
-        corpora:
-            The names of the corpora to include
+            A WordLevel dataset. To include only some of its corpora, select them when loading
+            it: `Dataset(name, corpora=[...])`
 
     Returns:
         The `CatalogData` needed to initialize a new catalog
 
     Raises:
-        KeyError: If any corpus in `corpora` is not a valid specifier
-        ValueError: If fewer than two `corpora` are provided
+        ValueError: If the dataset has fewer than two corpora.
     """
     df = data.as_df()
-
-    if corpora is None:
-        freq_cols = df.select(pl.all().exclude(data._token_col)).columns
-    else:
-        freq_cols = corpora
+    freq_cols = df.select(pl.all().exclude(data._token_col)).columns
 
     return from_polars(df=df, token_col=data._token_col, freq_cols=freq_cols)
 
 
 def from_list_of_freqs(
     freqs: ListOfFreqs,
-    corpora: Sequence[str] | None = None,
+    corpus_names: Sequence[str] | None = None,
 ) -> CatalogData:
     """
     Creates the data for a new catalog from a sequence of token-to-frequency mappings, each
@@ -221,7 +215,7 @@ def from_list_of_freqs(
         freqs:
             A sequence of token-to-frequency mappings, one per corpus. Each mapping is
             `{token: frequency}` for a single corpus
-        corpora:
+        corpus_names:
             The names of the corpora, listed in the same order as `freqs`. If not provided, will
             default to `corpus1`, `corpus2`, etc.
 
@@ -229,28 +223,23 @@ def from_list_of_freqs(
         The `CatalogData` needed to initialize a new catalog
 
     Raises:
-        ValueError: If `freqs` and `corpora` have different lengths.
+        ValueError: If `freqs` and `corpus_names` have different lengths.
         ValueError: If fewer than two corpora are provided in `freqs`.
         ValueError: If any corpus in `freqs` has no token frequencies.
         TypeError: If any frequency in `freqs` is not an integer.
+        ValueError: If a name in `corpus_names` is reserved or used more than once.
     """
-    if corpora is None:
-        corpora = [_default_corpus_name(n) for n in range(1, len(freqs) + 1)]
-    else:
+    if corpus_names is not None:
         n_freqs = len(freqs)
-        n_corpora = len(corpora)
-        if n_freqs != n_corpora:
+        n_names = len(corpus_names)
+        if n_freqs != n_names:
             raise ValueError(
-                f"`freqs` and `corpora` must be the same length ({n_freqs} vs. {n_corpora})"
+                f"`freqs` and `corpus_names` must be the same length ({n_freqs} vs. {n_names})"
             )
 
-    if len(freqs) < 2:
-        raise ValueError("At least two frequency sets (corpora) need to be provided")
-
     return from_corpora(
-        corpora=[
-            Corpus.from_freqs(token2freq).alias(name) for name, token2freq in zip(corpora, freqs)
-        ]
+        corpora=[Corpus.from_freqs(token2freq) for token2freq in freqs],
+        corpus_names=corpus_names,
     )
 
 
@@ -281,7 +270,10 @@ def from_dict_of_freqs(
     )
 
 
-def from_corpora(corpora: Sequence[Corpus]) -> CatalogData:
+def from_corpora(
+    corpora: Sequence[Corpus],
+    corpus_names: Sequence[str] | None = None,
+) -> CatalogData:
     """
     Creates the data for a new catalog from a sequence of corpora.
 
@@ -292,17 +284,30 @@ def from_corpora(corpora: Sequence[Corpus]) -> CatalogData:
         corpora:
             The corpora to include in the catalog. A corpus without a name is named by its position
             in `corpora`: `corpus1`, `corpus2`, etc.
+        corpus_names:
+            The names of the corpora, listed in the same order as `corpora`. If provided, they
+            replace the corpora's own names
 
     Returns:
         The `CatalogData` needed to initialize a new catalog
 
     Raises:
         ValueError: If fewer than two corpora are provided in `corpora`.
+        ValueError: If `corpora` and `corpus_names` have different lengths.
         ValueError: If a corpus name is reserved: `token`, or any name containing `__wl_`.
         ValueError: If two corpora have the same name.
     """
     if len(corpora) < 2:
         raise ValueError("At least two frequency sets (corpora) need to be provided")
+
+    if corpus_names is not None:
+        n_corpora = len(corpora)
+        n_names = len(corpus_names)
+        if n_corpora != n_names:
+            raise ValueError(
+                f"`corpora` and `corpus_names` must be the same length ({n_corpora} vs. {n_names})"
+            )
+        corpora = [corpus.alias(name) for corpus, name in zip(corpora, corpus_names)]
 
     named_corpora: dict[str, Corpus] = {}
     for n, corpus in enumerate(corpora, start=1):
