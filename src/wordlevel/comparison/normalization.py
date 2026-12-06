@@ -37,7 +37,7 @@ def make_normalized_plan(by: NormalizeBy, check_nonzero: bool = True) -> PlanSta
     The user can bypass the check for the zero constant by setting `check_nonzero=False`.
     """
 
-    def plan(df: pl.DataFrame | pl.LazyFrame, token_col: str) -> pl.DataFrame | pl.LazyFrame:
+    def plan(df: pl.DataFrame | pl.LazyFrame) -> pl.DataFrame | pl.LazyFrame:
         lf_normalized = normalize_scores(
             df.lazy(),
             by=by,

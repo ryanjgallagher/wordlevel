@@ -19,6 +19,7 @@ from wordlevel.constants import (
     LEXICON_SCORE_REF_COL,
     NORMED_FREQ_CMP_COL,
     NORMED_FREQ_REF_COL,
+    TOKEN_COL,
 )
 
 
@@ -68,8 +69,8 @@ class ComparisonExcluder:
         """
         state = self._expr._state
 
-        def plan(df: pl.DataFrame | pl.LazyFrame, token_col: str) -> pl.DataFrame | pl.LazyFrame:
-            return exclude_tokens(df, token_col, tokens)
+        def plan(df: pl.DataFrame | pl.LazyFrame) -> pl.DataFrame | pl.LazyFrame:
+            return exclude_tokens(df=df, token_col=TOKEN_COL, tokens=tokens)
 
         excluded_tokens = state.exclusions.get("tokens", set()) | set(tokens)
 
@@ -103,7 +104,7 @@ class ComparisonExcluder:
         """
         state = self._expr._state
 
-        def plan(df: pl.DataFrame | pl.LazyFrame, token_col: str) -> pl.DataFrame | pl.LazyFrame:
+        def plan(df: pl.DataFrame | pl.LazyFrame) -> pl.DataFrame | pl.LazyFrame:
             # A token that a corpus does not use has a frequency of zero in it, not a missing one
             return exclude_by_range(
                 df,
@@ -488,7 +489,7 @@ class ComparisonExcluder:
         )
         state = self._expr._state
 
-        def plan(df: pl.DataFrame | pl.LazyFrame, token_col: str) -> pl.DataFrame | pl.LazyFrame:
+        def plan(df: pl.DataFrame | pl.LazyFrame) -> pl.DataFrame | pl.LazyFrame:
             return exclude_by_range(
                 df,
                 value_col_ref=value_col_ref,

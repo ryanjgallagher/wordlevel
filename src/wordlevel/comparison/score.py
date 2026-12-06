@@ -45,6 +45,7 @@ from wordlevel.constants import (
     RANK_COL,
     SCORE_COL,
     SHIFT_SCORE_TYPE_NAMES,
+    TOKEN_COL,
 )
 from wordlevel.frames import is_dataframe, to_polars
 from wordlevel.lexicons.core.load import Lexicon
@@ -115,12 +116,12 @@ class ComparisonScorer:
             ref_col = FREQ_REF_COL
             cmp_col = FREQ_CMP_COL
 
-        def plan(df: pl.DataFrame | pl.LazyFrame, token_col: str) -> pl.DataFrame | pl.LazyFrame:
+        def plan(df: pl.DataFrame | pl.LazyFrame) -> pl.DataFrame | pl.LazyFrame:
             return basic_score_plan(
                 df,
                 freqs_ref=col(ref_col),
                 freqs_cmp=col(cmp_col),
-                token=col(token_col),
+                token=col(TOKEN_COL),
                 score_func=score_func,
                 attribute_by=attribute_by,
                 score_alias=SCORE_COL,
@@ -158,14 +159,14 @@ class ComparisonScorer:
         elif share_component_freqs_by == "comparison":
             component_freqs_ref = component_freqs_cmp
 
-        def plan(df: pl.DataFrame | pl.LazyFrame, token_col: str) -> pl.DataFrame | pl.LazyFrame:
+        def plan(df: pl.DataFrame | pl.LazyFrame) -> pl.DataFrame | pl.LazyFrame:
             return weighted_average_score_plan(
                 df,
                 score_freqs_ref=col(freqs_ref),
                 score_freqs_cmp=col(freqs_cmp),
                 component_freqs_ref=col(component_freqs_ref),
                 component_freqs_cmp=col(component_freqs_cmp),
-                token=col(token_col),
+                token=col(TOKEN_COL),
                 score_func=score_func,
                 clean_score_func=clean_score_func,
                 attribute_by=attribute_by,
@@ -480,12 +481,10 @@ class ComparisonScorer:
             passthrough_cols=passthrough_cols,
         )
 
-        def join_plan(
-            df: pl.DataFrame | pl.LazyFrame, token_col: str
-        ) -> pl.DataFrame | pl.LazyFrame:
+        def join_plan(df: pl.DataFrame | pl.LazyFrame) -> pl.DataFrame | pl.LazyFrame:
             return lexicon_join_plan(
                 df,
-                df_token_col=token_col,
+                df_token_col=TOKEN_COL,
                 lexicon=lexicon,
                 lexicon_ref=lexicon_reference,
                 lexicon_cmp=lexicon_comparison,
@@ -708,9 +707,7 @@ class ComparisonScorer:
         ref = self._expr._state.reference
         cmp = self._expr._state.comparison
 
-        def validated_plan(
-            df: pl.DataFrame | pl.LazyFrame, token_col: str
-        ) -> pl.DataFrame | pl.LazyFrame:
+        def validated_plan(df: pl.DataFrame | pl.LazyFrame) -> pl.DataFrame | pl.LazyFrame:
             diverges = (
                 df.lazy()
                 .select(
@@ -727,7 +724,7 @@ class ComparisonScorer:
                     f"({cmp!r}) contains at least one token absent from the reference "
                     f"corpus ({ref!r}). The KLD is not well-defined."
                 )
-            return plan(df, token_col)
+            return plan(df)
 
         return self._return_expr(
             validated_plan,
