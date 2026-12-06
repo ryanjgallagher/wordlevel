@@ -29,6 +29,7 @@ from wordlevel.constants import (
     PLOT_CONTRIBUTION_TYPE_COL,
     RANK_COL,
     SCORE_COL,
+    TOKEN_COL,
 )
 from wordlevel.plots.core.shift.bars import (
     InternalBarConfig,
@@ -80,9 +81,8 @@ class Plotter:
     not do unnecessary recomputation.
     """
 
-    def __init__(self, comparisons: Mapping[str, Comparison], token_col: str):
+    def __init__(self, comparisons: Mapping[str, Comparison]):
         self._comparisons = comparisons
-        self._token_col = token_col
         self._plot_dfs: dict[PlotCacheKey, PlotCachedDataFrame] = {}
 
     def bar(
@@ -221,7 +221,7 @@ class Plotter:
 
         return compose_shift(
             df=df_plot,
-            token_col=self._token_col,
+            token_col=TOKEN_COL,
             rank_col=RANK_COL,
             score_col=PLOT_CONTRIBUTION_COL,
             score_type_col=PLOT_CONTRIBUTION_TYPE_COL,
@@ -386,7 +386,7 @@ class Plotter:
 
         return compose_shift(
             df=df_plot,
-            token_col=self._token_col,
+            token_col=TOKEN_COL,
             rank_col=RANK_COL,
             score_col=PLOT_CONTRIBUTION_COL,
             score_type_col=PLOT_CONTRIBUTION_TYPE_COL,
@@ -475,7 +475,7 @@ class Plotter:
             if plot_type == "bar":
                 df_plot = bar_plot_df(
                     lf=comparison._lf,
-                    token_col=self._token_col,
+                    token_col=TOKEN_COL,
                     score_col=SCORE_COL,
                     rank_col=RANK_COL,
                     attribution_col=ATTRIBUTION_COL,
@@ -491,7 +491,7 @@ class Plotter:
             elif plot_type == "shift":
                 df_plot = shift_plot_df(
                     df=comparison._lf,
-                    token_col=self._token_col,
+                    token_col=TOKEN_COL,
                     rank_col=RANK_COL,
                     contribution_alias=PLOT_CONTRIBUTION_COL,
                     contribution_type_alias=PLOT_CONTRIBUTION_TYPE_COL,
@@ -507,7 +507,7 @@ class Plotter:
         # Append symbols after caching, so the cache can still be used even if the symbols change
         df_plot = append_borrow_symbol_to_tokens(
             df=df_plot,
-            token_col=self._token_col,
+            token_col=TOKEN_COL,
             borrow_col=IS_BORROWED_COL,
             borrow_symbol=borrow_symbol,
         )
