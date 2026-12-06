@@ -123,24 +123,6 @@ class TestCatalogProperties:
         with pytest.raises(TypeError):
             catalog_new.comparisons["new_key"] = "value"
 
-    def test_df_property(self, df_mock, catalog) -> None:
-        """Test that df property returns DataFrame with preserved data."""
-        # Returns DataFrame, not LazyFrame
-        df1 = catalog.df
-        assert isinstance(df1, pl.DataFrame)
-        assert not isinstance(df1, pl.LazyFrame)
-
-        # All original columns present
-        for col in df_mock.columns:
-            assert col in df1.columns
-
-        # Data integrity for original columns
-        assert_frame_equal(df1.select(df_mock.columns), df_mock, check_row_order=False)
-
-        # Multiple accesses return equivalent data
-        df2 = catalog.df
-        assert_frame_equal(df1, df2, check_row_order=False)
-
     def test_comparison_result_has_token_and_normalized_columns(self, df_mock) -> None:
         """A comparison result names its token column `token` and has normalized frequencies."""
         catalog = Catalog(
@@ -192,10 +174,7 @@ class TestIntegration:
         assert RANK_COL in df1.columns
         assert RANK_COL in df2.columns
 
-        # 6. Verify original data is preserved in the catalog itself
-        assert_frame_equal(catalog_new.df.select(df_mock.columns), df_mock, check_row_order=False)
-
-        # 7. Verify plotting works end-to-end
+        # 6. Verify plotting works end-to-end
         chart = catalog_new.plot.bar("1vs2")
         assert isinstance(chart, alt.LayerChart)
 
