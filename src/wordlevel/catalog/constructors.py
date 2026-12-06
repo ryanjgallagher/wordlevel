@@ -6,9 +6,8 @@ from typing import TYPE_CHECKING, TypeAlias
 
 import polars as pl
 from narwhals.typing import IntoFrame
-from polars import col
 
-from wordlevel.constants import FREQ_COL, TOKEN_COL
+from wordlevel.constants import TOKEN_COL
 from wordlevel.corpus.corpus import Corpus
 from wordlevel.datasets.dataset import Dataset
 from wordlevel.frames import to_polars
@@ -25,18 +24,12 @@ class CatalogData:
     The core data that is required to initialize and copy a `Catalog`
 
     Args:
-        df: Polars
-            DataFrame representing the frequencies of tokens in the corpora in the catalog.
-        freq_cols:
-            The columns in `df` that include the token frequencies for each corpus
         corpora:
             The corpora in the catalog, keyed by name
         comparisons:
             Comparisons made between corpora in the catalog, keyed by each comparison's alias
     """
 
-    df: pl.LazyFrame
-    freq_cols: Collection[str]
     corpora: dict[str, Corpus]
     comparisons: dict[str, Comparison]
 
@@ -84,8 +77,6 @@ def from_catalog(catalog: Catalog) -> CatalogData:
         The `CatalogData` needed to initialize a new catalog
     """
     return CatalogData(
-        df=catalog._df.clone().lazy(),
-        freq_cols=catalog._freq_cols,
         corpora=catalog._corpora.copy(),
         comparisons=catalog._comparisons.copy(),
     )
@@ -277,9 +268,6 @@ def from_corpora(
     """
     Creates the data for a new catalog from a sequence of corpora.
 
-    Each corpus's corpus-level token frequencies become one frequency column of the catalog, and a
-    token that is missing from a corpus has a frequency of 0 in it.
-
     Args:
         corpora:
             The corpora to include in the catalog. A corpus without a name is named by its position
@@ -324,17 +312,7 @@ def from_corpora(
 
         named_corpora[name] = corpus
 
-    lf = pl.LazyFrame(schema={TOKEN_COL: pl.String})
-    for name, corpus in named_corpora.items():
-        lf_corpus = corpus._lf_corpus_freqs.rename({FREQ_COL: name})
-        lf = lf.join(lf_corpus, on=TOKEN_COL, how="full", coalesce=True)
-
-    freq_cols = list(named_corpora)
-    lf = lf.with_columns(col(freq_cols).fill_null(0))
-
     return CatalogData(
-        df=lf,
-        freq_cols=freq_cols,
         corpora=named_corpora,
         comparisons={},
     )

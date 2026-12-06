@@ -116,8 +116,6 @@ class Catalog:
         """
         Initializes the catalog given the core `CatalogData`.
         """
-        self._df = data.df
-        self._freq_cols = set(data.freq_cols)
         self._corpora = data.corpora
         self._comparisons = data.comparisons
 
@@ -311,8 +309,7 @@ class Catalog:
         Creates a `Catalog` from a sequence of corpora.
 
         Each corpus is named by `corpus_names` if provided, or otherwise by its own name. A corpus
-        without a name is named by its position in `corpora`: `corpus1`, `corpus2`, etc. A token
-        that is missing from a corpus has a frequency of 0 in it.
+        without a name is named by its position in `corpora`: `corpus1`, `corpus2`, etc.
 
         Args:
             corpora:
@@ -367,13 +364,6 @@ class Catalog:
         Comparisons made between corpora in the catalog, keyed by each comparison's alias.
         """
         return MappingProxyType(self._comparisons)
-
-    @property
-    def df(self) -> pl.DataFrame:
-        """
-        Dataframe representing the frequencies of tokens in the corpora in the catalog.
-        """
-        return self._df.collect()
 
     @cached_property
     def plot(self) -> Plotter:

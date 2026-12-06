@@ -1,5 +1,6 @@
 from wordlevel.catalog.catalog import Catalog
 from wordlevel.comparison.comparison import comp
+from wordlevel.corpus.corpus import Corpus
 from wordlevel.datasets.dataset import Dataset
 from wordlevel.lexicons.lexicon import LexiconLoader, lex
 
@@ -9,4 +10,4 @@ try:
 except ImportError:
     __version__ = "0.0.0"
 
-__all__ = ["Catalog", "Dataset", "LexiconLoader", "__version__", "comp", "lex"]
+__all__ = ["Catalog", "Corpus", "Dataset", "LexiconLoader", "__version__", "comp", "lex"]

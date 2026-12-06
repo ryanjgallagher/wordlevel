@@ -7,11 +7,7 @@ import pytest
 from polars.testing import assert_frame_equal
 
 from wordlevel.catalog.catalog import Catalog
-from wordlevel.catalog.constructors import (
-    CatalogData,
-    from_corpora,
-    from_polars,
-)
+from wordlevel.catalog.constructors import CatalogData, from_corpora
 from wordlevel.comparison.comparison import Comparison
 from wordlevel.constants import FREQ_COL, TOKEN_COL
 from wordlevel.corpus.corpus import Corpus
@@ -41,18 +37,6 @@ def df_mock(token_col, words, freq_cols) -> pl.LazyFrame:
     freqs = [[randint(1, 50) for _ in range(len(words))] for _ in freq_cols]
 
     return pl.DataFrame({token_col: words, **dict(zip(freq_cols, freqs))}).lazy()
-
-
-@pytest.fixture
-def df_mock_with_nulls(df_mock, freq_cols) -> pl.LazyFrame:
-    """ """
-    return df_mock.with_columns(
-        pl.when(pl.int_range(1, pl.len() + 1) % (col_n + 2) == 0)
-        .then(None)
-        .otherwise(pl.col(freq_col))
-        .alias(freq_col)
-        for col_n, freq_col in enumerate(freq_cols)
-    )
 
 
 @pytest.fixture
@@ -86,33 +70,40 @@ def mock_comparison_result(df_mock, freq_cols) -> Comparison:
 
 
 @pytest.fixture
-def mock_catalog_data(df_mock, mock_comparison_result, freq_cols) -> CatalogData:
+def mock_catalog_data(mock_comparison_result) -> CatalogData:
     return CatalogData(
-        df=df_mock,
-        freq_cols=freq_cols,
-        corpora={},
+        corpora={"a": Corpus({"hi": 1}).alias("a"), "b": Corpus({"hi": 2}).alias("b")},
         comparisons={"comparison": mock_comparison_result},
     )
 
 
+def assert_corpora_match_freq_cols(
+    catalog: Catalog, df: pl.LazyFrame, token_col: str, freq_cols: list[str]
+) -> None:
+    """Each frequency column of `df` became a corpus, named after it, with that column's freqs."""
+    assert list(catalog.corpora) == freq_cols
+
+    for freq_col in freq_cols:
+        assert_frame_equal(
+            catalog.corpora[freq_col].df_corpus_freqs,
+            df.select(
+                pl.col(token_col).alias(TOKEN_COL), pl.col(freq_col).alias(FREQ_COL)
+            ).collect(),
+            check_row_order=False,
+        )
+
+
 class TestConstructors:
-    def test_init_from_catalog_data(
-        self,
-        df_mock,
-        mock_comparison_result,
-        mock_catalog_data,
-        freq_cols,
-    ):
+    def test_init_from_catalog_data(self, mock_comparison_result, mock_catalog_data):
         """
         Checks a catalog is initialized correctly from catalog data. Does not check that the
-        comparisons and dataframe are different objects because we assume ownership of copying is done
-        by constructors
+        corpora and comparisons are different objects because we assume ownership of copying is
+        done by constructors
         """
         catalog = Catalog(mock_catalog_data)
 
-        assert sorted(catalog._freq_cols) == sorted(freq_cols)
+        assert catalog._corpora == mock_catalog_data.corpora
         assert catalog._comparisons == {"comparison": mock_comparison_result}
-        assert_frame_equal(catalog._df, df_mock, check_column_order=False, check_row_order=False)
 
     @pytest.mark.parametrize("constructor", [Catalog, Catalog.from_catalog])
     def test_from_catalog(self, mock_catalog_data, constructor):
@@ -125,16 +116,11 @@ class TestConstructors:
         assert cl_original is not cl_new
 
         # Check the classes hold the same data
-        assert sorted(cl_original._freq_cols) == sorted(cl_new._freq_cols)
+        assert cl_original._corpora == cl_new._corpora
+        assert cl_original._corpora is not cl_new._corpora
 
         assert cl_original._comparisons == cl_new._comparisons
         assert cl_original._comparisons is not cl_new._comparisons
-
-        assert isinstance(cl_new._df, pl.LazyFrame)
-        assert_frame_equal(
-            cl_original._df, cl_new._df, check_column_order=False, check_row_order=False
-        )
-        assert cl_original._df is not cl_new._df
 
     @pytest.mark.parametrize("constructor", [Catalog, Catalog.from_polars])
     def test_from_polars(self, df_mock, token_col, freq_cols, constructor):
@@ -143,57 +129,19 @@ class TestConstructors:
 
         assert isinstance(catalog, Catalog)
 
-        assert sorted(catalog._freq_cols) == sorted(freq_cols)
         assert isinstance(catalog._comparisons, dict)
         assert len(catalog._comparisons) == 0
 
-        assert_frame_equal(
-            catalog._df.select(TOKEN_COL, *freq_cols).collect(),
-            df_mock.rename({token_col: TOKEN_COL}).collect(),
-            check_row_order=False,
-            check_column_order=False,
-        )
-        assert catalog._df is not df_mock
+        assert_corpora_match_freq_cols(catalog, df_mock, token_col, freq_cols)
 
     @pytest.mark.parametrize("constructor", [Catalog, Catalog.from_polars])
     def test_from_polars_narrows_to_freq_cols(self, df_mock, token_col, freq_cols, constructor):
-        """Test that freq_cols narrows the catalog dataframe to only the specified columns."""
+        """Only the specified frequency columns become corpora."""
         subset_freq_cols = freq_cols[:2]
-        excluded_freq_cols = set(freq_cols) - set(subset_freq_cols)
 
         catalog = constructor(df_mock, token_col=token_col, freq_cols=subset_freq_cols)
 
-        schema_cols = set(catalog._df.collect_schema().names())
-        for excluded_col in excluded_freq_cols:
-            assert excluded_col not in schema_cols
-
-    @pytest.mark.parametrize("constructor", [Catalog, Catalog.from_polars])
-    def test_from_polars_always_fills_nulls(
-        self, df_mock_with_nulls, token_col, freq_cols, constructor
-    ):
-        """Frequencies with nulls are always filled to 0; the API offers no opt-out."""
-        catalog = constructor(
-            df_mock_with_nulls,
-            token_col=token_col,
-            freq_cols=freq_cols,
-        )
-
-        null_counts = catalog._df.select(pl.col(*freq_cols).is_null().any()).collect().row(0)
-        assert not any(null_counts)
-
-    def test_from_polars_widens_integer_freqs(self, token_col):
-        """Integer frequencies are widened to Int64 so differences of unsigned counts cannot wrap
-        around."""
-        df = pl.DataFrame(
-            {token_col: ["a"], "counts1": [1], "counts2": [2]},
-            schema={token_col: pl.String, "counts1": pl.UInt16, "counts2": pl.UInt8},
-        )
-
-        catalog = Catalog.from_polars(df, token_col=token_col, freq_cols=["counts1", "counts2"])
-
-        schema = catalog._df.collect_schema()
-        assert schema["counts1"] == pl.Int64
-        assert schema["counts2"] == pl.Int64
+        assert list(catalog.corpora) == subset_freq_cols
 
     @pytest.mark.parametrize("constructor", [Catalog, Catalog.from_dataframe])
     def test_from_dataframe_pandas(self, df_mock, token_col, freq_cols, constructor):
@@ -202,12 +150,7 @@ class TestConstructors:
             df_mock.collect().to_pandas(), token_col=token_col, freq_cols=freq_cols
         )
 
-        assert_frame_equal(
-            catalog._df.select(TOKEN_COL, *freq_cols).collect(),
-            df_mock.rename({token_col: TOKEN_COL}).collect(),
-            check_row_order=False,
-            check_column_order=False,
-        )
+        assert_corpora_match_freq_cols(catalog, df_mock, token_col, freq_cols)
 
     @pytest.mark.parametrize("constructor", [Catalog, Catalog.from_dataframe])
     def test_from_dataframe_pyarrow(self, df_mock, token_col, freq_cols, constructor):
@@ -216,12 +159,7 @@ class TestConstructors:
             df_mock.collect().to_arrow(), token_col=token_col, freq_cols=freq_cols
         )
 
-        assert_frame_equal(
-            catalog._df.select(TOKEN_COL, *freq_cols).collect(),
-            df_mock.rename({token_col: TOKEN_COL}).collect(),
-            check_row_order=False,
-            check_column_order=False,
-        )
+        assert_corpora_match_freq_cols(catalog, df_mock, token_col, freq_cols)
 
     @pytest.mark.parametrize("constructor", [Catalog, Catalog.from_dataframe])
     def test_from_dataframe_duckdb(self, df_mock, token_col, freq_cols, constructor):
@@ -232,12 +170,7 @@ class TestConstructors:
             duckdb.sql("SELECT * FROM df_native"), token_col=token_col, freq_cols=freq_cols
         )
 
-        assert_frame_equal(
-            catalog._df.select(TOKEN_COL, *freq_cols).collect(),
-            df_mock.rename({token_col: TOKEN_COL}).collect(),
-            check_row_order=False,
-            check_column_order=False,
-        )
+        assert_corpora_match_freq_cols(catalog, df_mock, token_col, freq_cols)
 
     @pytest.mark.parametrize("constructor", [Catalog, Catalog.from_dataframe])
     def test_from_dataframe_arrow_c_stream(self, df_mock, token_col, freq_cols, constructor):
@@ -250,12 +183,7 @@ class TestConstructors:
 
         catalog = constructor(reader, token_col=token_col, freq_cols=freq_cols)
 
-        assert_frame_equal(
-            catalog._df.select(TOKEN_COL, *freq_cols).collect(),
-            df_mock.rename({token_col: TOKEN_COL}).collect(),
-            check_row_order=False,
-            check_column_order=False,
-        )
+        assert_corpora_match_freq_cols(catalog, df_mock, token_col, freq_cols)
 
     def test_from_dataframe_preserves_polars_lazy(self, df_mock, token_col, freq_cols, monkeypatch):
         """A Polars LazyFrame is used as given, so it is never materialized during construction."""
@@ -263,9 +191,7 @@ class TestConstructors:
             pl.LazyFrame, "collect", lambda *args, **kwargs: pytest.fail("LazyFrame was collected")
         )
 
-        catalog = Catalog.from_dataframe(df_mock, token_col=token_col, freq_cols=freq_cols)
-
-        assert isinstance(catalog._df, pl.LazyFrame)
+        Catalog.from_dataframe(df_mock, token_col=token_col, freq_cols=freq_cols)
 
     @pytest.mark.parametrize("constructor", [Catalog, Catalog.from_list_of_freqs])
     @pytest.mark.parametrize("corpus_names", [None, ["ref", "comp1", "comp2"]])
@@ -285,16 +211,9 @@ class TestConstructors:
         assert isinstance(catalog._comparisons, dict)
         assert len(catalog._comparisons) == 0
 
-        # Check freq cols are named correctly using the custom prefix
-        assert catalog._freq_cols == set(expected_corpora)
-
-        # Check all words from all corpora are present (outer join)
-        all_words = set().union(*[f.keys() for f in freqs])
-        assert set(catalog.df[TOKEN_COL].to_list()) == all_words
-
-        # Check no nulls in any frequency columns
-        null_counts = catalog._df.select(pl.col(*expected_corpora).is_null().any()).collect().row(0)
-        assert not any(null_counts)
+        assert list(catalog.corpora) == expected_corpora
+        for name, token2freq in zip(expected_corpora, freqs):
+            assert dict(catalog.corpora[name].df_corpus_freqs.iter_rows()) == token2freq
 
     @pytest.mark.parametrize("constructor", [Catalog, Catalog.from_dict_of_freqs])
     def test_from_dict_of_freqs(self, get_mock_freqs, constructor):
@@ -308,16 +227,9 @@ class TestConstructors:
         assert isinstance(catalog._comparisons, dict)
         assert len(catalog._comparisons) == 0
 
-        # Check freq cols are named correctly using the custom prefix
-        assert catalog._freq_cols == set(corpora_names)
-
-        # Check all words from all corpora are present (outer join)
-        all_words = set().union(*[f.keys() for f in freqs.values()])
-        assert set(catalog.df[TOKEN_COL].to_list()) == all_words
-
-        # Check no nulls in any frequency columns
-        null_counts = catalog._df.select(pl.col(*corpora_names).is_null().any()).collect().row(0)
-        assert not any(null_counts)
+        assert list(catalog.corpora) == corpora_names
+        for name, token2freq in freqs.items():
+            assert dict(catalog.corpora[name].df_corpus_freqs.iter_rows()) == token2freq
 
     @pytest.mark.parametrize("constructor", [Catalog, Catalog.from_dataset])
     @pytest.mark.parametrize("corpora", [None, ["Lyndon B. Johnson", "George W. Bush"]])
@@ -334,22 +246,24 @@ class TestConstructors:
         assert isinstance(catalog._comparisons, dict)
         assert len(catalog._comparisons) == 0
 
-        # Frequency columns are the selected corpora (or all corpora when None)
-        assert catalog._freq_cols == set(expected_corpora)
-
-        # Tokens from the dataset are preserved
-        assert catalog.df.height > 0
-
-        # Check no nulls in any frequency columns
-        null_counts = catalog._df.select(pl.col(*expected_corpora).is_null().any()).collect().row(0)
-        assert not any(null_counts)
+        # The corpora are the selected ones (or all of them when None), each with its column's freqs
+        assert set(catalog.corpora) == set(expected_corpora)
+        df_dataset = dataset.as_df()
+        for name in expected_corpora:
+            assert_frame_equal(
+                catalog.corpora[name].df_corpus_freqs,
+                df_dataset.select(
+                    pl.col(token_col).alias(TOKEN_COL), pl.col(name).cast(pl.Int64).alias(FREQ_COL)
+                ),
+                check_row_order=False,
+            )
 
 
 class TestConstructorValidation:
     def test_from_polars_duplicate_freq_cols(self, df_mock, freq_cols, token_col):
         catalog = Catalog(data=df_mock, token_col=token_col, freq_cols=freq_cols + freq_cols)
 
-        assert sorted(catalog._freq_cols) == sorted(freq_cols)
+        assert list(catalog.corpora) == freq_cols
 
     def test_from_polars_invalid_freq_cols(self, df_mock, freq_cols, token_col):
         """Test that from_polars throws an error if not all the columns are specified"""
@@ -414,21 +328,6 @@ class TestConstructorValidation:
 
 
 class TestConstructorMutation:
-    def test_from_catalog_df_mutation(self, mock_catalog_data):
-        """Test that mutating the original catalog's dataframe doesn't affect the copy."""
-        cl_original = Catalog(data=mock_catalog_data)
-        cl_new = Catalog(data=cl_original)
-
-        # Get original row count
-        n_rows_original = cl_new._df.collect().height
-
-        # Mutate the original's dataframe by filtering
-        cl_original._df = cl_original._df.filter(pl.col("word") != "a")
-
-        # Verify the new catalog's dataframe is unchanged
-        assert cl_new._df.collect().height == n_rows_original
-        assert cl_original._df.collect().height != cl_new._df.collect().height
-
     def test_from_catalog_comparisons_mutation_independence(self, mock_catalog_data, df_mock):
         """Test that mutating the original catalog's comparisons dict doesn't affect the copy."""
         cl_original = Catalog(data=mock_catalog_data)
@@ -458,28 +357,6 @@ class TestConstructorMutation:
 
 
 class TestFromCorpora:
-    def test_matches_wide_frame_with_missing_token(self):
-        corpora = [
-            Corpus({"hi": 1, "hey": 2}).alias("a"),
-            Corpus({"hi": 3, "bye": 4}).alias("b"),
-        ]
-        df_wide = pl.DataFrame(
-            {TOKEN_COL: ["hi", "hey", "bye"], "a": [1, 2, None], "b": [3, None, 4]}
-        )
-
-        data = from_corpora(corpora=corpora)
-        expected = from_polars(df=df_wide, token_col=TOKEN_COL, freq_cols=["a", "b"])
-
-        assert data.freq_cols == expected.freq_cols
-        assert_frame_equal(data.df.collect(), expected.df.collect(), check_row_order=False)
-
-    def test_unnamed_corpora_named_by_position(self):
-        corpora = [Corpus({"hi": 1}).alias("a"), Corpus({"hi": 2})]
-
-        data = from_corpora(corpora=corpora)
-
-        assert data.freq_cols == ["a", "corpus2"]
-
     def test_builds_without_collecting(self):
         runs: list[int] = []
 
@@ -503,7 +380,7 @@ class TestFromCorpora:
 
         catalog = constructor(corpora)
 
-        assert catalog._freq_cols == {"a", "b"}
+        assert list(catalog.corpora) == ["a", "b"]
 
     def test_corpus_names_replace_own_names_and_name_unnamed(self):
         corpora = [Corpus({"hi": 1}).alias("a"), Corpus({"hi": 2})]

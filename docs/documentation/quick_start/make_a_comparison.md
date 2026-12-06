@@ -13,14 +13,20 @@ A collection of documents is known as a [corpus](../concepts/corpora_and_catalog
 
 ## Inspect the `Catalog`
 
-The `Catalog` stores the corpora together as a dataframe. There is one row per token, and one column per corpus, where the entry is the number of times that token appeared in that corpus. For example, the word "the" was used 9,559 times in speeches by Roosevelt.
+The `Catalog` stores each corpus by name in its `corpora`. Each corpus has one row per token, with the number of times that token appeared in the corpus. For example, the word "the" was used 9,559 times in speeches by Roosevelt.
 
 ```python exec="true" session="make_a_comparison"
 --8<-- "snippets/quick_start/make_a_comparison.py:display_config"
 ```
 
 ```python exec="true" source="material-block" result="text" session="make_a_comparison"
---8<-- "snippets/quick_start/make_a_comparison.py:inspect_catalog"
+--8<-- "snippets/quick_start/make_a_comparison.py:inspect_roosevelt"
+```
+
+The corpus of Biden's speeches has the same structure.
+
+```python exec="true" source="material-block" result="text" session="make_a_comparison"
+--8<-- "snippets/quick_start/make_a_comparison.py:inspect_biden"
 ```
 
 

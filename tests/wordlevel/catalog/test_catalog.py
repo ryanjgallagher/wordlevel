@@ -93,6 +93,26 @@ class TestWithComparisons:
 
         assert_frame_equal(result.df, expected.df, check_row_order=False)
 
+    def test_null_frequency_compares_like_a_zero(self) -> None:
+        """
+        A null frequency drops the token from its corpus, and a comparison fills a token missing
+        from a corpus with 0, so a null scores exactly as an explicit 0 would.
+        """
+        df_null = pl.DataFrame({TOKEN_COL: ["the", "cat"], "a": [5, None], "b": [3, 2]})
+        df_zero = pl.DataFrame({TOKEN_COL: ["the", "cat"], "a": [5, 0], "b": [3, 2]})
+        expr = comp("a", "b").score.proportion().alias("x")
+
+        from_null = Catalog(df_null, token_col=TOKEN_COL, freq_cols=["a", "b"]).with_comparisons(
+            expr
+        )
+        from_zero = Catalog(df_zero, token_col=TOKEN_COL, freq_cols=["a", "b"]).with_comparisons(
+            expr
+        )
+
+        assert_frame_equal(
+            from_null.comparisons["x"].df, from_zero.comparisons["x"].df, check_row_order=False
+        )
+
     @pytest.mark.parametrize("reference, comparison", [("missing", "freq2"), ("freq1", "missing")])
     def test_with_comparisons_raises_for_a_corpus_not_in_the_catalog(
         self, catalog, reference, comparison
@@ -122,24 +142,6 @@ class TestCatalogProperties:
         # Check it cannot be modified
         with pytest.raises(TypeError):
             catalog_new.comparisons["new_key"] = "value"
-
-    def test_df_property(self, df_mock, catalog) -> None:
-        """Test that df property returns DataFrame with preserved data."""
-        # Returns DataFrame, not LazyFrame
-        df1 = catalog.df
-        assert isinstance(df1, pl.DataFrame)
-        assert not isinstance(df1, pl.LazyFrame)
-
-        # All original columns present
-        for col in df_mock.columns:
-            assert col in df1.columns
-
-        # Data integrity for original columns
-        assert_frame_equal(df1.select(df_mock.columns), df_mock, check_row_order=False)
-
-        # Multiple accesses return equivalent data
-        df2 = catalog.df
-        assert_frame_equal(df1, df2, check_row_order=False)
 
     def test_comparison_result_has_token_and_normalized_columns(self, df_mock) -> None:
         """A comparison result names its token column `token` and has normalized frequencies."""
@@ -192,10 +194,7 @@ class TestIntegration:
         assert RANK_COL in df1.columns
         assert RANK_COL in df2.columns
 
-        # 6. Verify original data is preserved in the catalog itself
-        assert_frame_equal(catalog_new.df.select(df_mock.columns), df_mock, check_row_order=False)
-
-        # 7. Verify plotting works end-to-end
+        # 6. Verify plotting works end-to-end
         chart = catalog_new.plot.bar("1vs2")
         assert isinstance(chart, alt.LayerChart)
 

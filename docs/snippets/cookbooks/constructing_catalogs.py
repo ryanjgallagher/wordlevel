@@ -41,11 +41,30 @@ cl = wl.Catalog(df_pandas, token_col="token", freq_cols=["animals", "cats"])
 # --8<-- [end:from_pandas]
 
 
+# --8<-- [start:from_corpora]
+df_animals = pl.DataFrame({"token": list(animals), "frequency": list(animals.values())})
+df_cats = pl.DataFrame({"token": list(cats), "frequency": list(cats.values())})
+
+cl = wl.Catalog(
+    [
+        wl.Corpus(df_animals, token_col="token", freq_col="frequency"),
+        wl.Corpus(df_cats, token_col="token", freq_col="frequency"),
+    ],
+    corpus_names=["animals", "cats"],
+)
+# --8<-- [end:from_corpora]
+
+
 # Hide printing the shape
 # --8<-- [start:display_config]
 pl.Config.set_tbl_hide_dataframe_shape(True)
 # --8<-- [end:display_config]
 
-# --8<-- [start:inspect]
-print(cl.df.head(n=10).sort("token"))
-# --8<-- [end:inspect]
+# --8<-- [start:inspect_animals]
+print(cl.corpora["animals"].df_corpus_freqs.sort("token"))
+# --8<-- [end:inspect_animals]
+
+
+# --8<-- [start:inspect_cats]
+print(cl.corpora["cats"].df_corpus_freqs.sort("token"))
+# --8<-- [end:inspect_cats]
