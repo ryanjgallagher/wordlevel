@@ -1799,7 +1799,7 @@ requires-dist = [
     { name = "huggingface-hub", specifier = ">=1.2.1" },
     { name = "narwhals", specifier = ">=2.4.0" },
     { name = "platformdirs", specifier = ">=2.0.0" },
-    { name = "polars", specifier = ">=1.30.0" },
+    { name = "polars", specifier = ">=1.38.1" },
     { name = "typing-extensions", specifier = ">=4.10.0" },
 ]
 provides-extras = ["save"]
