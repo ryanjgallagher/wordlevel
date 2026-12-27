@@ -1,15 +1,12 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 import polars as pl
 
 from wordlevel.patterns.pattern import NamedPattern
-from wordlevel.tokenization.core.fragments import (
-    TextFunction,
-    apply_to_fragments,
-    guard_named_pattern,
-)
+from wordlevel.tokenization.core.fragments import apply_to_fragments, guard_named_pattern
 from wordlevel.tokenization.state import (
     ApplyToGuarded,
     TokenizationStep,
@@ -34,7 +31,7 @@ class TokenizerText:
     def _add_step(
         self,
         name: str,
-        transform: TextFunction,
+        transform: Callable[[pl.Expr], pl.Expr],
         apply_to_guarded: ApplyToGuarded,
         parameters: dict[str, Any] | None = None,
     ) -> Tokenizer:
@@ -59,7 +56,10 @@ class TokenizerText:
 
         def transform_fragments(fragments: pl.Expr) -> pl.Expr:
             return apply_to_fragments(
-                fragments, transform=transform, apply_to_guarded=guarded_names
+                fragments,
+                transform=transform,
+                apply_to_guarded=guarded_names,
+                non_guarded_leaves_gap=False,
             )
 
         step = TokenizationStep(

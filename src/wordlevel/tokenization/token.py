@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 import polars as pl
 
-from wordlevel.tokenization.core.fragments import TextFunction, apply_to_tokens
+from wordlevel.tokenization.core.fragments import apply_to_fragments
 from wordlevel.tokenization.core.regex import EDGE_PUNCTUATION
 from wordlevel.tokenization.state import (
     ApplyToGuarded,
@@ -30,7 +31,7 @@ class TokenizerToken:
     def _add_step(
         self,
         name: str,
-        transform: TextFunction,
+        transform: Callable[[pl.Expr], pl.Expr],
         apply_to_guarded: ApplyToGuarded,
         parameters: dict[str, Any] | None = None,
     ) -> Tokenizer:
@@ -54,7 +55,12 @@ class TokenizerToken:
         guarded_names = get_guarded_names(parsed_apply_to_guarded)
 
         def transform_tokens(fragments: pl.Expr) -> pl.Expr:
-            return apply_to_tokens(fragments, transform=transform, apply_to_guarded=guarded_names)
+            return apply_to_fragments(
+                fragments,
+                transform=transform,
+                apply_to_guarded=guarded_names,
+                non_guarded_leaves_gap=True,
+            )
 
         step = TokenizationStep(
             name=name,

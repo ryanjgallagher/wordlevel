@@ -8,11 +8,7 @@ from typing import Any, TypeAlias
 import polars as pl
 
 from wordlevel.patterns.pattern import NamedPattern
-from wordlevel.tokenization.core.fragments import (
-    FragmentsFunction,
-    fragments_to_tokens,
-    string_to_fragment,
-)
+from wordlevel.tokenization.core.fragments import fragments_to_tokens, string_to_fragment
 
 
 ApplyToGuarded: TypeAlias = bool | Iterable[NamedPattern]
@@ -89,7 +85,7 @@ class TokenizationStep:
 
     name: str
     parameters: dict[str, Any]
-    expr: FragmentsFunction = field(compare=False)
+    expr: Callable[[pl.Expr], pl.Expr] = field(compare=False)
 
     def __post_init__(self) -> None:
         # Copy the parameters so a caller mutating the mapping they passed does not affect the step

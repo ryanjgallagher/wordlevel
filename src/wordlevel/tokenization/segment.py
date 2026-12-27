@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 import polars as pl
 
-from wordlevel.tokenization.core.fragments import Segmenter, segment_fragments
+from wordlevel.tokenization.core.fragments import segment_fragments
 from wordlevel.tokenization.core.segment import segment_by_whitespace
 from wordlevel.tokenization.state import TokenizationStep
 
@@ -25,7 +26,7 @@ class TokenizerSegmenter:
     def _add_step(
         self,
         name: str,
-        segmenter: Segmenter,
+        segmenter: Callable[[pl.Expr], pl.Expr],
         parameters: dict[str, Any] | None = None,
     ) -> Tokenizer:
         """
