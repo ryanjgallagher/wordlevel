@@ -1,0 +1,149 @@
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field
+from typing import Any, TypeAlias
+
+import polars as pl
+
+from wordlevel.patterns.pattern import NamedPattern
+from wordlevel.tokenization.core.fragments import (
+    FragmentsFunction,
+    fragments_to_tokens,
+    string_to_fragment,
+)
+
+
+ApplyToGuarded: TypeAlias = bool | Iterable[NamedPattern]
+"""
+Whether a tokenization step applies to all guarded text (`True`), no guarded text (`False`), or
+only the text guarded by the given named patterns.
+"""
+
+
+def parse_apply_to_guarded(apply_to_guarded: ApplyToGuarded) -> bool | frozenset[NamedPattern]:
+    """
+    Checks an `apply_to_guarded` argument and converts it to a standard form, so that equivalent
+    arguments are equal.
+
+    Args:
+        apply_to_guarded:
+            Which guarded text a step applies to
+
+    Returns:
+        The argument as a boolean, or as a frozen set of patterns. An empty collection applies to
+        no guarded text, so it is converted to `False`
+
+    Raises:
+        TypeError: If the argument is not a boolean or a collection of named patterns.
+    """
+    if isinstance(apply_to_guarded, bool):
+        return apply_to_guarded
+
+    patterns = frozenset(apply_to_guarded) if isinstance(apply_to_guarded, Iterable) else None
+
+    if patterns is None or not all(isinstance(pattern, NamedPattern) for pattern in patterns):
+        raise TypeError(
+            "`apply_to_guarded` must be `True`, `False`, or a collection of `NamedPattern` "
+            f"objects, e.g. a list, got {apply_to_guarded!r}"
+        )
+
+    return patterns or False
+
+
+def get_guarded_names(
+    apply_to_guarded: bool | frozenset[NamedPattern],
+) -> bool | frozenset[str]:
+    """
+    Replaces the named patterns in a parsed `apply_to_guarded` argument with their names.
+
+    Args:
+        apply_to_guarded:
+            Which guarded text a step applies to, as returned by `parse_apply_to_guarded`
+
+    Returns:
+        The argument unchanged if it is a boolean, or the names of its patterns
+    """
+    if isinstance(apply_to_guarded, bool):
+        return apply_to_guarded
+
+    return frozenset(pattern.name for pattern in apply_to_guarded)
+
+
+@dataclass(frozen=True)
+class TokenizationStep:
+    """
+    A single declared step for tokenization.
+
+    Two steps are equal when their names and parameters are equal.
+
+    Attributes:
+        name:
+            The qualified name of the method that declares the step, e.g. `"text.lowercase"`
+        parameters:
+            The arguments the method was called with
+        expr:
+            The function that applies the step to an expression of fragments
+    """
+
+    name: str
+    parameters: dict[str, Any]
+    expr: FragmentsFunction = field(compare=False)
+
+    def __post_init__(self) -> None:
+        # Copy the parameters so a caller mutating the mapping they passed does not affect the step
+        object.__setattr__(self, "parameters", dict(self.parameters))
+
+
+@dataclass(frozen=True)
+class TokenizerState:
+    """
+    The state of a `Tokenizer`, indicating the declared steps that transform text, segment it into
+    tokens, and transform those tokens.
+
+    Attributes:
+        text_steps:
+            The declared steps for transforming text before it is segmented, in the order that they
+            were declared
+        first_segment_step:
+            The first segmentation step that converts text into tokens, or `None` if one has not
+            been declared yet
+        token_steps:
+            The declared steps for transforming tokens after text is segmented, including any
+            further segmentation steps, in the order that they were declared
+    """
+
+    text_steps: tuple[TokenizationStep, ...] = ()
+    first_segment_step: TokenizationStep | None = None
+    token_steps: tuple[TokenizationStep, ...] = ()
+
+    def resolve(self) -> Callable[[pl.Expr], pl.Expr]:
+        """
+        Composes the tokenizer's steps into a single function.
+
+        Text steps always run first, then the first segmentation step, and then token steps,
+        regardless of the order in which the different kinds of steps were declared.
+
+        Returns:
+            A function wrapping an expression that transforms a string, representing a document,
+            into a list of tokens
+
+        Raises:
+            ValueError: If no segmentation step has been declared.
+        """
+        if self.first_segment_step is None:
+            raise ValueError(
+                "Cannot tokenize text without a segmentation step. Choose how to split text into "
+                "tokens with one of the `segment` methods"
+            )
+
+        steps = (*self.text_steps, self.first_segment_step, *self.token_steps)
+
+        def tokenize(text: pl.Expr) -> pl.Expr:
+            fragments = string_to_fragment(text)
+            for step in steps:
+                fragments = step.expr(fragments)
+
+            return fragments_to_tokens(fragments)
+
+        return tokenize
