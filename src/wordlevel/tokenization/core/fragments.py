@@ -112,6 +112,56 @@ def apply_to_fragments(
     )
 
 
+def merge_in_text_order(between: pl.Expr, matches: pl.Expr) -> pl.Expr:
+    r"""
+    Merges the matches of a pattern with the pieces of text between them, in the order that they
+    appear in the text.
+
+    The two lists come from splitting text on a pattern and extracting the pattern's matches. In
+    the text, the pieces between matches and the matches themselves take turns, and a piece always
+    comes both first and last. So `between` always has one more element than `matches`. A piece is
+    empty if there is no text there. For example, for the pattern `\d+`:
+
+    | Text    | `between`    | `matches` | Merged              |
+    |---------|--------------|-----------|---------------------|
+    | `a1b23` | `[a, b, ""]` | `[1, 23]` | `[a, 1, b, 23, ""]` |
+    | `1a23b` | `["", a, b]` | `[1, 23]` | `["", 1, a, 23, b]` |
+
+    The lists are merged by concatenating them, and then gathering the elements in text order. With
+    $n$ matches, piece $k$ is at position $k$ of the concatenated list, and match $k$ is at
+    position $n + 1 + k$, after all of the pieces. In the merged list, piece $k$ belongs at $2k$
+    and match $k$ belongs at $2k + 1$. So the element for index $i$ of the merged list is at
+    position `i // 2` if $i$ is even, and at position `i // 2 + n + 1` if $i$ is odd.
+
+    For `a1b23`, where $n = 2$, the concatenated list is `[a, b, "", 1, 23]`:
+
+    | Merged index | Position  | Element |
+    |--------------|-----------|---------|
+    | 0            | 0         | `a`     |
+    | 1            | 0 + 3 = 3 | `1`     |
+    | 2            | 1         | `b`     |
+    | 3            | 1 + 3 = 4 | `23`    |
+    | 4            | 2         | `""`    |
+
+    Args:
+        between:
+            The pieces of text between the matches
+        matches:
+            The matches of the pattern
+
+    Returns:
+        An expression for the merged list
+    """
+    # Cast from an unsigned integer so that the positions can be used in arithmetic
+    n_matches = matches.list.len().cast(pl.Int64)
+    merged_index = pl.int_ranges(0, 2 * n_matches + 1)
+
+    is_match = merged_index.list.eval(pl.element() % 2)
+    position = merged_index.list.eval(pl.element() // 2) + is_match * (n_matches + 1)
+
+    return pl.concat_list(between, matches).list.gather(position)
+
+
 def _fragment_is_transformed(
     text: pl.Expr, guarded_by: pl.Expr, apply_to_guarded: bool | frozenset[str]
 ) -> pl.Expr:

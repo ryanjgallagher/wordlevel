@@ -4,6 +4,7 @@ import pytest
 from wordlevel.tokenization.core.fragments import (
     apply_to_fragments,
     fragments_to_tokens,
+    merge_in_text_order,
     string_to_fragment,
 )
 
@@ -53,6 +54,27 @@ class TestFragmentsToTokens:
         fragments = [non_guarded("a"), GAP, non_guarded("b")]
 
         assert evaluate_document_fragments(fragments_to_tokens, fragments) == ["a", "b"]
+
+
+class TestMergeInTextOrder:
+    def test_rows_with_different_numbers_of_matches(self):
+        df = pl.DataFrame({"text": ["a1b23", "1a23b", "12", "ab", ""]})
+        text = pl.col("text")
+
+        df_merged = df.select(
+            merged=merge_in_text_order(
+                between=text.str.split(r"\d+", literal=False),
+                matches=text.str.extract_all(r"\d+"),
+            )
+        )
+
+        assert df_merged["merged"].to_list() == [
+            ["a", "1", "b", "23", ""],
+            ["", "1", "a", "23", "b"],
+            ["", "12", ""],
+            ["ab"],
+            [""],
+        ]
 
 
 class TestApplyToFragments:

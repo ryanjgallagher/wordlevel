@@ -5,8 +5,7 @@ from typing import TYPE_CHECKING, Any
 
 import polars as pl
 
-from wordlevel.tokenization.core.fragments import segment_fragments
-from wordlevel.tokenization.core.segment import segment_by_whitespace
+from wordlevel.tokenization.core.segment import segment_by_whitespace, segment_fragments
 from wordlevel.tokenization.state import TokenizationStep
 
 
