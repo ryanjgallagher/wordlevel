@@ -6,7 +6,8 @@ from typing import TYPE_CHECKING, Any
 import polars as pl
 
 from wordlevel.patterns.pattern import NamedPattern
-from wordlevel.tokenization.core.fragments import apply_to_fragments, guard_named_pattern
+from wordlevel.tokenization.core.fragments import apply_to_fragments
+from wordlevel.tokenization.core.guard import guard_named_pattern
 from wordlevel.tokenization.state import (
     ApplyToGuarded,
     TokenizationStep,
@@ -68,9 +69,7 @@ class TokenizerText:
             expr=transform_fragments,
         )
 
-        return self._tokenizer._update_state(
-            text_steps=(*self._tokenizer._state.text_steps, step)
-        )
+        return self._tokenizer._update_state(text_steps=(*self._tokenizer._state.text_steps, step))
 
     def lowercase(self, apply_to_guarded: ApplyToGuarded = False) -> Tokenizer:
         """
@@ -141,6 +140,4 @@ class TokenizerText:
             expr=guard_patterns,
         )
 
-        return self._tokenizer._update_state(
-            text_steps=(*self._tokenizer._state.text_steps, step)
-        )
+        return self._tokenizer._update_state(text_steps=(*self._tokenizer._state.text_steps, step))
