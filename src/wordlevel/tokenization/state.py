@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import warnings
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Any, TypeAlias
@@ -130,12 +131,15 @@ class TokenizerState:
 
         Raises:
             ValueError: If no segmentation step has been declared.
+            ValueError: If two different patterns have the same name.
         """
         if self.first_segment_step is None:
             raise ValueError(
                 "Cannot tokenize text without a segmentation step. Choose how to split text into "
                 "tokens with one of the `segment` methods"
             )
+
+        self.validate_patterns()
 
         steps = (*self.text_steps, self.first_segment_step, *self.token_steps)
 
@@ -147,3 +151,51 @@ class TokenizerState:
             return fragments_to_tokens(fragments)
 
         return tokenize
+
+    def validate_patterns(self) -> None:
+        """
+        Checks that the named patterns used across the tokenizer's steps are consistent.
+
+        Warns if a step's `apply_to_guarded` lists a pattern that is not guarded before the step
+        runs, since listing it has no effect.
+
+        Raises:
+            ValueError: If two different patterns have the same name.
+        """
+        # Both of these build up across steps
+        seen_patterns: dict[str, NamedPattern] = {}
+        guarded_patterns: frozenset[NamedPattern] = frozenset()
+
+        for step in (*self.text_steps, *self.token_steps):
+            is_guard = step.name == "text.guard"
+
+            if is_guard:
+                step_patterns = step.parameters["patterns"]
+            else:
+                step_patterns = step.parameters.get("apply_to_guarded")
+
+            # The step does not use any specific patterns
+            if not isinstance(step_patterns, frozenset):
+                continue
+
+            # Guarded text is only labeled with a pattern's name, so names have to be unique
+            for pattern in step_patterns:
+                if pattern.name in seen_patterns and seen_patterns[pattern.name] != pattern:
+                    raise ValueError(
+                        f"Two different patterns are named {pattern.name!r}. Patterns used in the "
+                        "same tokenizer must have different names"
+                    )
+
+                seen_patterns[pattern.name] = pattern
+
+            if is_guard:
+                guarded_patterns = guarded_patterns.union(step_patterns)
+                continue
+
+            unguarded_names = {pattern.name for pattern in step_patterns - guarded_patterns}
+            if unguarded_names:
+                warnings.warn(
+                    f"`{step.name}` lists patterns in `apply_to_guarded` that are not guarded "
+                    f"before it runs, so listing them has no effect: {unguarded_names}. Guard "
+                    "them first with `.text.guard`"
+                )
