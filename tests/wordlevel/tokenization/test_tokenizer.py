@@ -25,10 +25,7 @@ class TestStepOrder:
 
     def test_second_segment_step_is_added_to_the_token_steps(self):
         tokenizer = (
-            Tokenizer()
-            .segment.by_whitespace()
-            .token.strip_punctuation()
-            .segment.by_whitespace()
+            Tokenizer().segment.by_whitespace().token.strip_punctuation().segment.by_whitespace()
         )
 
         state = tokenizer._state

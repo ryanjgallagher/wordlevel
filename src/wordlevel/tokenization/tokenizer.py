@@ -17,7 +17,7 @@ class Tokenizer:
     Transforms text into tokens through a sequence of declared steps.
 
     Steps run in three stages:
-    
+
     1. The raw text is transformed in different ways, e.g. lowercasing, punctuation removal, etc.
        Steps in this stage are declared using methods from the `text` namespace.
     2. The raw text is segmented into tokens, e.g. split by whitespace. The first segmentation is
@@ -27,7 +27,7 @@ class Tokenizer:
        tokens in this stage are declared using methods from the `token` namespace; steps further
        segmenting the tokens are declared using the `segment` namespace.
 
-    Within each stage, steps are executed in the order that they are declared. 
+    Within each stage, steps are executed in the order that they are declared.
     """
 
     def __init__(self) -> None:

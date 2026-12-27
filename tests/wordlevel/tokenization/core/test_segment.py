@@ -33,7 +33,9 @@ class TestSegmentFragments:
 
     def test_text_with_no_tokens_is_dropped(self):
         df = pl.DataFrame({"fragments": [[{"text": " ", "guarded_by": None}]]})
-        df = df.cast({"fragments": pl.List(pl.Struct({"text": pl.String, "guarded_by": pl.String}))})
+        df = df.cast(
+            {"fragments": pl.List(pl.Struct({"text": pl.String, "guarded_by": pl.String}))}
+        )
 
         segmented = df.select(
             segment_fragments(pl.col("fragments"), segmenter=segment_by_whitespace)

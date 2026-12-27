@@ -13,9 +13,7 @@ from wordlevel.tokenization.core.fragments import (
 from wordlevel.tokenization.core.regex import NON_WHITESPACE, VISIBLE
 
 
-def segment_fragments(
-    fragments: pl.Expr, segmenter: Callable[[pl.Expr], pl.Expr]
-) -> pl.Expr:
+def segment_fragments(fragments: pl.Expr, segmenter: Callable[[pl.Expr], pl.Expr]) -> pl.Expr:
     """
     Splits the text of non-guarded fragments into tokens. Guarded text and gaps are unchanged.
 
