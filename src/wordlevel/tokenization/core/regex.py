@@ -20,6 +20,33 @@ EDGE_PUNCTUATION = rf"^{PUNCTUATION}+|{PUNCTUATION}+$"
 # Characters that are invisible inside a word and don't split it, e.g. a soft hyphen
 INVISIBLE_JOINER = r"[\p{wb=Format}\x{200C}\x{200D}]"
 
+# Medials are characters that join the letters or digits on either side of them into one word.
+# Non-ASCII characters are escaped because some of them look identical
+HYPHENS = (
+    "-",
+    "\u2010",  # Hyphen
+    "\u2011",  # Non-breaking hyphen
+)
+DEFAULT_LETTER_MEDIALS = (
+    "'",
+    "\u2019",  # Right single quotation mark, i.e. a curly apostrophe
+    "\u2018",  # Left single quotation mark, often typed as an apostrophe by mistake
+    *HYPHENS,
+    "\u00b7",  # Middle dot, e.g. in Catalan
+    "\u05f4",  # Hebrew gershayim, e.g. in acronyms
+)
+DEFAULT_DIGIT_MEDIALS = (
+    ".",
+    ",",
+    ":",
+    "/",
+    *HYPHENS,
+    "\u066b",  # Arabic decimal separator
+    "\u066c",  # Arabic thousands separator
+    "\u2044",  # Fraction slash
+)
+DEFAULT_MIXED_MEDIALS = HYPHENS
+
 
 def build_word_pattern(
     letter_medials: Collection[str],
