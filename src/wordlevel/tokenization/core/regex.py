@@ -17,8 +17,53 @@ PUNCTUATION = r"\p{P}"
 # Punctuation at the start or end of text
 EDGE_PUNCTUATION = rf"^{PUNCTUATION}+|{PUNCTUATION}+$"
 
+# A character that can be displayed as either text or an emoji is only matched if it is displayed as
+# an emoji, e.g. a heart followed by U+FE0F. On its own, it is displayed as text
+_EXTENDERS = r"\p{gcb=Extend}*"
+EMOJI = (
+    # Emojis joined by zero-width joiners, e.g. a health worker
+    rf"(?:\p{{ExtPict}}{_EXTENDERS}(?:\x{{200D}}\p{{ExtPict}}{_EXTENDERS})+"
+    # Flags
+    rf"|\p{{RI}}\p{{RI}}{_EXTENDERS}"
+    # Keycaps, e.g. a digit in a box
+    rf"|[0-9#*]\x{{FE0F}}?\x{{20E3}}{_EXTENDERS}"
+    # Characters followed by U+FE0F, which displays them as emojis
+    rf"|\p{{Emoji}}\x{{FE0F}}{_EXTENDERS}"
+    # Emojis with a skin tone
+    rf"|\p{{EBase}}\p{{EMod}}{_EXTENDERS}"
+    # Characters that are displayed as emojis by default
+    rf"|[\p{{EPres}}--\p{{RI}}]{_EXTENDERS}"
+    # Half of a flag
+    rf"|\p{{RI}}{_EXTENDERS})"
+)
+
+# Symbols are any that are not displayed as an emoji. Emojis are matched as group 1, so that they
+# can be kept. A symbol followed by U+FE0E is displayed as text, so it is matched before emojis are
+SYMBOL = rf"\p{{S}}\x{{FE0E}}|({EMOJI})|\p{{S}}"
+
+# Symbols at the start or end of text. Whether a symbol is part of an emoji can depend on the
+# character next to it, so that character is matched as group 1, and has to be kept. At the start,
+# the next character can't be one that turns a symbol into an emoji. At the end, the previous
+# character can't be one that joins a symbol to an emoji
+_TEXT_SYMBOLS = r"(?:\p{S}\x{FE0E}|[\p{S}--\p{EPres}--\p{EMod}--\p{RI}])+"
+START_SYMBOLS = rf"^{_TEXT_SYMBOLS}([^\x{{FE0F}}\x{{200D}}\p{{EMod}}]|$)"
+END_SYMBOLS = rf"([^\x{{200D}}]){_TEXT_SYMBOLS}$"
+
 # Characters that are invisible inside a word and don't split it, e.g. a soft hyphen
 INVISIBLE_JOINER = r"[\p{wb=Format}\x{200C}\x{200D}]"
+
+# Invisible characters that are not part of a word's spelling, e.g. a soft hyphen. Emoji can have an
+# invisible character after them that they need. An emoji and that character are matched together as
+# group 1, so replacing matches with `$1` keeps them, and removes everything else
+INVISIBLE = (
+    r"(\p{Emoji}[\x{FE0E}\x{FE0F}])"
+    r"|[\x{00AD}\x{061C}\x{200E}\x{200F}\x{202A}-\x{202E}\x{2060}\x{2066}-\x{2069}\x{FEFF}"
+    r"\x{FE00}-\x{FE0F}\x{E0100}-\x{E01EF}]"
+)
+
+# These include the low and reversed quotes, e.g. the opening quote in German
+SINGLE_QUOTE = r"[\x{2018}-\x{201B}\x{02BC}]"
+DOUBLE_QUOTE = r"[\x{201C}-\x{201F}]"
 
 # Medials are characters that join the letters or digits on either side of them into one word.
 # Non-ASCII characters are escaped because some of them look identical

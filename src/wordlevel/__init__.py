@@ -3,6 +3,7 @@ from wordlevel.comparison.comparison import comp
 from wordlevel.corpus.corpus import Corpus
 from wordlevel.datasets.dataset import Dataset
 from wordlevel.lexicons.lexicon import LexiconLoader, lex
+from wordlevel.tokenization.tokenizer import Tokenizer
 
 
 try:
@@ -10,4 +11,13 @@ try:
 except ImportError:
     __version__ = "0.0.0"
 
-__all__ = ["Catalog", "Corpus", "Dataset", "LexiconLoader", "__version__", "comp", "lex"]
+__all__ = [
+    "Catalog",
+    "Corpus",
+    "Dataset",
+    "LexiconLoader",
+    "Tokenizer",
+    "__version__",
+    "comp",
+    "lex",
+]

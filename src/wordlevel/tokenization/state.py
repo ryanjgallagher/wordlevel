@@ -7,14 +7,16 @@ from typing import Any, TypeAlias
 
 import polars as pl
 
-from wordlevel.patterns.pattern import NamedPattern
 from wordlevel.tokenization.core.fragments import fragments_to_tokens, string_to_fragment
+from wordlevel.tokenization.patterns import NamedPattern
 
 
 ApplyToGuarded: TypeAlias = bool | Iterable[NamedPattern]
 """
-Whether a tokenization step applies to all guarded text (`True`), no guarded text (`False`), or
-only the text guarded by the given named patterns.
+Which guarded text a tokenization step applies to.
+
+This is either all guarded text (`True`), none of it (`False`), or only the text guarded by the
+given named patterns.
 """
 
 

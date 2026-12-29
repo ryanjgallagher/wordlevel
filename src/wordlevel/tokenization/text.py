@@ -1,13 +1,26 @@
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal, TypeAlias, get_args
 
 import polars as pl
 
-from wordlevel.patterns.pattern import NamedPattern
 from wordlevel.tokenization.core.fragments import apply_to_fragments
 from wordlevel.tokenization.core.guard import guard_named_pattern
+from wordlevel.tokenization.core.regex import (
+    DOUBLE_QUOTE,
+    HYPHENS,
+    INVISIBLE,
+    PUNCTUATION,
+    SINGLE_QUOTE,
+)
+from wordlevel.tokenization.core.text import (
+    escape_replacement,
+    replace_pattern,
+    replace_symbols,
+)
+from wordlevel.tokenization.patterns import NamedPattern
 from wordlevel.tokenization.state import (
     ApplyToGuarded,
     TokenizationStep,
@@ -18,6 +31,20 @@ from wordlevel.tokenization.state import (
 
 if TYPE_CHECKING:
     from wordlevel.tokenization.tokenizer import Tokenizer
+
+
+NormalizationForm: TypeAlias = Literal["NFC", "NFD", "NFKC", "NFKD"]
+"""
+The Unicode normalization form to normalize text with.
+
+The [forms defined by Unicode](https://www.unicode.org/reports/tr15/) are:
+
+- `"NFC"`: Combines letters with their accents, e.g. `é` is stored as one character
+- `"NFD"`: Separates letters from their accents, e.g. `é` is stored as two characters
+- `"NFKC"`: The same as `"NFC"`, but also replaces some characters with simpler ones, e.g. the
+  ligature `ﬁ` becomes `fi`
+- `"NFKD"`: The same as `"NFD"`, but also replaces some characters with simpler ones
+"""
 
 
 class TokenizerText:
@@ -91,6 +118,256 @@ class TokenizerText:
             name="text.lowercase",
             transform=lambda text: text.str.to_lowercase(),
             apply_to_guarded=apply_to_guarded,
+        )
+
+    def normalize(
+        self,
+        normalization_form: NormalizationForm = "NFC",
+        apply_to_guarded: ApplyToGuarded = False,
+    ) -> Tokenizer:
+        """
+        Normalizes text so that characters that look the same are stored the same way.
+
+        Unicode can store some characters in more than one way. For example, `é` can be a single
+        character, or an `e` followed by a combining accent. Normalizing alters the text such that
+        those characters are treated the same way.
+
+        Args:
+            normalization_form:
+                The [Unicode normalization form](https://www.unicode.org/reports/tr15/) to use.
+                `"NFC"` and `"NFD"` only change how characters are stored: `"NFC"` combines
+                letters with their accents, and `"NFD"` separates them. `"NFKC"` and `"NFKD"` do
+                the same, but also replace some characters with simpler ones, e.g. the ligature
+                `ﬁ` becomes `fi`, and full-width letters become regular ones
+            apply_to_guarded:
+                Whether to also normalize all guarded text (`True`), none of it (`False`), or only
+                the text guarded by the given patterns
+
+        Returns:
+            A new `Tokenizer` that normalizes text before segmenting it
+
+        Raises:
+            ValueError: If `normalization_form` is not a valid form.
+            TypeError: If `apply_to_guarded` is not a boolean or a collection of named patterns.
+        """
+        valid_forms = get_args(NormalizationForm)
+        if normalization_form not in valid_forms:
+            raise ValueError(
+                f"`normalization_form` must be one of {valid_forms}, got {normalization_form!r}"
+            )
+
+        return self._add_step(
+            name="text.normalize",
+            transform=lambda text: text.str.normalize(normalization_form),
+            apply_to_guarded=apply_to_guarded,
+            parameters={"normalization_form": normalization_form},
+        )
+
+    def normalize_quotes(self, apply_to_guarded: ApplyToGuarded = False) -> Tokenizer:
+        """
+        Replaces quotes with straight quotes.
+
+        Single quotes become `'` and double quotes become `"`. For example, `won’t` becomes
+        `won't`, `“word”` becomes `"word"`, and `„Wort“` becomes `"Wort"`. Angle quotes, e.g. `«`
+        and `»`, are unchanged.
+
+        Full-width quotes are also unchanged. To replace them, along with other full-width
+        characters, use the form `"NFKC"` with
+        [`normalize`][wordlevel.tokenization.text.TokenizerText.normalize].
+
+        Args:
+            apply_to_guarded:
+                Whether to also replace quotes in all guarded text (`True`), none of it (`False`),
+                or only the text guarded by the given patterns
+
+        Returns:
+            A new `Tokenizer` that replaces quotes before segmenting text
+
+        Raises:
+            TypeError: If `apply_to_guarded` is not a boolean or a collection of named patterns.
+        """
+
+        def replace_quotes(text: pl.Expr) -> pl.Expr:
+            return text.str.replace_all(SINGLE_QUOTE, "'").str.replace_all(DOUBLE_QUOTE, '"')
+
+        return self._add_step(
+            name="text.normalize_quotes",
+            transform=replace_quotes,
+            apply_to_guarded=apply_to_guarded,
+        )
+
+    def normalize_hyphens(self, apply_to_guarded: ApplyToGuarded = False) -> Tokenizer:
+        """
+        Replaces hyphens with the standard hyphen `-`.
+
+        The Unicode hyphen (U+2010) and the non-breaking hyphen (U+2011) are replaced. Dashes and
+        minus signs are unchanged, since they do not join words, e.g. the dash in `yes—no`.
+
+        Args:
+            apply_to_guarded:
+                Whether to also replace hyphens in all guarded text (`True`), none of it (`False`),
+                or only the text guarded by the given patterns
+
+        Returns:
+            A new `Tokenizer` that replaces hyphens before segmenting text
+
+        Raises:
+            TypeError: If `apply_to_guarded` is not a boolean or a collection of named patterns.
+        """
+        hyphen = f"[{''.join(map(re.escape, HYPHENS))}]"
+
+        return self._add_step(
+            name="text.normalize_hyphens",
+            transform=lambda text: text.str.replace_all(hyphen, "-"),
+            apply_to_guarded=apply_to_guarded,
+        )
+
+    def remove_invisible(self, apply_to_guarded: ApplyToGuarded = False) -> Tokenizer:
+        """
+        Removes invisible characters in words.
+
+        This includes characters that control where lines can break, e.g. soft hyphens and word
+        joiners, characters that control the direction of text, and byte order marks.
+
+        Some invisible characters are kept because they have a purpose:
+
+        - Zero-width joiners and non-joiners, which are part of spelling in some languages, e.g.
+          Persian
+        - Zero-width spaces, which separate words
+        - The invisible characters that are part of emojis
+
+        Args:
+            apply_to_guarded:
+                Whether to also remove invisible characters from all guarded text (`True`), none of
+                it (`False`), or only the text guarded by the given patterns
+
+        Returns:
+            A new `Tokenizer` that removes invisible characters before segmenting text
+
+        Raises:
+            TypeError: If `apply_to_guarded` is not a boolean or a collection of named patterns.
+        """
+        # In the INVISIBLE pattern, `$1` captures an emoji and its invisible character. That group
+        # is empty for all other matches
+        return self._add_step(
+            name="text.remove_invisible",
+            transform=lambda text: text.str.replace_all(INVISIBLE, "$1"),
+            apply_to_guarded=apply_to_guarded,
+        )
+
+    def replace(
+        self,
+        pattern: str,
+        replacement: str,
+        literal: bool = False,
+        apply_to_guarded: ApplyToGuarded = False,
+    ) -> Tokenizer:
+        """
+        Replaces every match of a pattern in the text.
+
+        Text is replaced before it is segmented. To replace matches within each token instead, see
+        [`token.replace`][wordlevel.tokenization.token.TokenizerToken.replace].
+
+        Patterns use [Rust regex syntax](https://docs.rs/regex/latest/regex/#syntax), which has no
+        lookahead, lookbehind or backreferences.
+
+        Args:
+            pattern:
+                The regex to replace the matches of, or the exact text to replace if `literal=True`
+            replacement:
+                The text to replace each match with. If `literal=False`, `$1` refers to the first
+                group of the pattern, `$0` refers to the whole match, and `$$` is a dollar sign. If
+                text comes right after a group, use braces, e.g. `${1}x`. Otherwise, `$1x` refers
+                to a group named `1x`, and nothing is inserted for it
+            literal:
+                Whether to treat the pattern and the replacement as exact text, rather than as a
+                regex and a replacement that can refer to its groups
+            apply_to_guarded:
+                Whether to also replace matches in all guarded text (`True`), none of it (`False`),
+                or only the text guarded by the given patterns.
+
+        Returns:
+            A new `Tokenizer` that replaces matches before segmenting text
+
+        Raises:
+            TypeError: If `apply_to_guarded` is not a boolean or a collection of named patterns.
+        """
+
+        def replace_matches(text: pl.Expr) -> pl.Expr:
+            return replace_pattern(text, pattern=pattern, replacement=replacement, literal=literal)
+
+        return self._add_step(
+            name="text.replace",
+            transform=replace_matches,
+            apply_to_guarded=apply_to_guarded,
+            parameters={"pattern": pattern, "replacement": replacement, "literal": literal},
+        )
+
+    def replace_punctuation(
+        self, replacement: str, apply_to_guarded: ApplyToGuarded = False
+    ) -> Tokenizer:
+        """
+        Replaces all punctuation in the text.
+
+        Punctuation inside of words is also replaced, e.g. `"won't"` becomes `"won t"` if the
+        replacement is a space. To only remove punctuation around words, see
+        [`token.strip_punctuation`][wordlevel.tokenization.token.TokenizerToken.strip_punctuation].
+
+        Symbols such as `$` and `+` are not considered punctuation. To replace them, see
+        [`replace_symbols`][wordlevel.tokenization.text.TokenizerText.replace_symbols].
+
+        Args:
+            replacement:
+                The text to replace each punctuation character with
+            apply_to_guarded:
+                Whether to also replace punctuation in all guarded text (`True`), none of it
+                (`False`), or only the text guarded by the given patterns
+
+        Returns:
+            A new `Tokenizer` that replaces punctuation before segmenting text
+
+        Raises:
+            TypeError: If `apply_to_guarded` is not a boolean or a collection of named patterns.
+        """
+        escaped_replacement = escape_replacement(replacement)
+
+        return self._add_step(
+            name="text.replace_punctuation",
+            transform=lambda text: text.str.replace_all(PUNCTUATION, escaped_replacement),
+            apply_to_guarded=apply_to_guarded,
+            parameters={"replacement": replacement},
+        )
+
+    def replace_symbols(
+        self, replacement: str, apply_to_guarded: ApplyToGuarded = False
+    ) -> Tokenizer:
+        """
+        Replaces all symbols in the text, e.g. `$` and `+`.
+
+        Punctuation is not considered a symbol. To replace it, see
+        [`replace_punctuation`][wordlevel.tokenization.text.TokenizerText.replace_punctuation].
+
+        Emojis are also not considered symbols. Some characters can be either, depending on how
+        they are displayed, e.g. `❤` is a symbol and `❤️` is an emoji.
+
+        Args:
+            replacement:
+                The text to replace each symbol with
+            apply_to_guarded:
+                Whether to also replace symbols in all guarded text (`True`), none of it (`False`),
+                or only the text guarded by the given patterns
+
+        Returns:
+            A new `Tokenizer` that replaces symbols before segmenting text
+
+        Raises:
+            TypeError: If `apply_to_guarded` is not a boolean or a collection of named patterns.
+        """
+        return self._add_step(
+            name="text.replace_symbols",
+            transform=lambda text: replace_symbols(text, replacement=replacement),
+            apply_to_guarded=apply_to_guarded,
+            parameters={"replacement": replacement},
         )
 
     def guard(self, *patterns: NamedPattern) -> Tokenizer:

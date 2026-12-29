@@ -78,7 +78,9 @@ dev = [
 prerelease = "disallow"
 
 [tool.codespell]
-ignore-words-list = "thats"  # Used in lexicon exclusion example because it's a word from a corpus
+# - thats: used in a lexicon exclusion example
+# - wont: used in the docstring of `token.replace_punctuation`
+ignore-words-list = "thats,wont"
 
 [tool.pytest.ini_options]
 pythonpath = [".", ".github/scripts"]
