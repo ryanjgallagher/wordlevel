@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING, Any
 
 import polars as pl
@@ -11,6 +11,7 @@ from wordlevel.tokenization.core.text import (
     escape_replacement,
     replace_pattern,
     replace_symbols,
+    strip_symbols,
 )
 from wordlevel.tokenization.state import (
     ApplyToGuarded,
@@ -77,6 +78,77 @@ class TokenizerToken:
             token_steps=(*self._tokenizer._state.token_steps, step)
         )
 
+    def lowercase(self, apply_to_guarded: ApplyToGuarded = False) -> Tokenizer:
+        """
+        Lowercases each token.
+
+        This is useful when an earlier step depends on case, e.g. excluding the token `"US"` but
+        not `"us"`. To lowercase text before it is segmented instead, see
+        [`text.lowercase`][wordlevel.tokenization.text.TokenizerText.lowercase].
+
+        Args:
+            apply_to_guarded:
+                Whether to also lowercase all guarded text (`True`), none of it (`False`), or only
+                the text guarded by the given patterns.
+
+        Returns:
+            A new `Tokenizer` that lowercases tokens
+
+        Raises:
+            TypeError: If `apply_to_guarded` is not a boolean or a collection of named patterns.
+        """
+        return self._add_step(
+            name="token.lowercase",
+            transform=lambda token: token.str.to_lowercase(),
+            apply_to_guarded=apply_to_guarded,
+        )
+
+    def strip(
+        self, characters: Iterable[str], apply_to_guarded: ApplyToGuarded = False
+    ) -> Tokenizer:
+        """
+        Removes the given characters from the start and end of each token.
+
+        Characters are removed in any order and any number of times, e.g. stripping `["*", "_"]`
+        from `"_**word*"` leaves `"word"`. The same characters inside of a token are kept. Tokens
+        that are left empty are removed.
+
+        To strip all punctuation or symbols, see
+        [`strip_punctuation`][wordlevel.tokenization.token.TokenizerToken.strip_punctuation] and
+        [`strip_symbols`][wordlevel.tokenization.token.TokenizerToken.strip_symbols].
+
+        Args:
+            characters:
+                The characters to strip
+            apply_to_guarded:
+                Whether to also strip characters from all guarded text (`True`), none of it
+                (`False`), or only the text guarded by the given patterns
+
+        Returns:
+            A new `Tokenizer` that strips the characters from tokens
+
+        Raises:
+            ValueError: If an entry of `characters` is not a single character.
+            TypeError: If `apply_to_guarded` is not a boolean or a collection of named patterns.
+        """
+        unique_characters = frozenset(characters)
+
+        invalid_characters = sorted(
+            character for character in unique_characters if len(character) != 1
+        )
+        if invalid_characters:
+            raise ValueError(
+                "Every entry of `characters` must be a single character, got "
+                f"{invalid_characters}. To remove longer text, use `token.replace`"
+            )
+
+        return self._add_step(
+            name="token.strip",
+            transform=lambda token: token.str.strip_chars("".join(sorted(unique_characters))),
+            apply_to_guarded=apply_to_guarded,
+            parameters={"characters": unique_characters},
+        )
+
     def strip_punctuation(self, apply_to_guarded: ApplyToGuarded = False) -> Tokenizer:
         """
         Removes punctuation from the start and end of each token.
@@ -102,6 +174,36 @@ class TokenizerToken:
         return self._add_step(
             name="token.strip_punctuation",
             transform=lambda token: token.str.replace_all(EDGE_PUNCTUATION, ""),
+            apply_to_guarded=apply_to_guarded,
+        )
+
+    def strip_symbols(self, apply_to_guarded: ApplyToGuarded = False) -> Tokenizer:
+        """
+        Removes symbols from the start and end of each token, e.g. `$` and `+`.
+
+        Symbols inside of a token are kept, e.g. `"$a+b"` becomes `"a+b"`. Tokens that are only
+        symbols are removed.
+
+        Punctuation is not considered a symbol. To strip it, see
+        [`strip_punctuation`][wordlevel.tokenization.token.TokenizerToken.strip_punctuation].
+
+        Emojis are also not considered symbols. Some characters can be either, depending on how
+        they are displayed, e.g. `❤` is a symbol and `❤️` is an emoji.
+
+        Args:
+            apply_to_guarded:
+                Whether to also strip symbols from all guarded text (`True`), none of it (`False`),
+                or only the text guarded by the given patterns
+
+        Returns:
+            A new `Tokenizer` that strips symbols from tokens
+
+        Raises:
+            TypeError: If `apply_to_guarded` is not a boolean or a collection of named patterns.
+        """
+        return self._add_step(
+            name="token.strip_symbols",
+            transform=strip_symbols,
             apply_to_guarded=apply_to_guarded,
         )
 

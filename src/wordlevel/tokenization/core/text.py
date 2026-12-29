@@ -7,7 +7,7 @@ from __future__ import annotations
 import polars as pl
 
 from wordlevel.tokenization.core.fragments import merge_in_text_order
-from wordlevel.tokenization.core.regex import SYMBOL
+from wordlevel.tokenization.core.regex import END_SYMBOLS, START_SYMBOLS, SYMBOL
 
 
 def replace_pattern(text: pl.Expr, pattern: str, replacement: str, literal: bool) -> pl.Expr:
@@ -64,6 +64,21 @@ def replace_symbols(text: pl.Expr, replacement: str) -> pl.Expr:
     )
 
     return merge_in_text_order(between, matches).list.join("")
+
+
+def strip_symbols(text: pl.Expr) -> pl.Expr:
+    """
+    Removes symbols from the start and end of text, other than those that are displayed as emojis.
+
+    Args:
+        text:
+            The text to strip symbols from
+
+    Returns:
+        An expression for the text without symbols at its start and end
+    """
+    # `$1` is the character next to the symbols, which is not one of them
+    return text.str.replace(START_SYMBOLS, "${1}").str.replace(END_SYMBOLS, "${1}")
 
 
 def escape_replacement(replacement: str) -> str:

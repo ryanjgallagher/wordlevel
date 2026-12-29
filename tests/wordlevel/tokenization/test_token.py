@@ -14,7 +14,20 @@ class TestApplyToGuarded:
         ("method", "kwargs", "text", "expected"),
         # In every row, the text starting with `#` is guarded and not selected, so it never changes
         [
+            ("lowercase", {}, "Hi @You #Tag", ["hi", "@you", "#Tag"]),
+            (
+                "strip",
+                {"characters": ["*", "_"]},
+                "_**a*b*_ ** @a_b* #a_b*",
+                ["a*b", "@a_b", "#a_b*"],
+            ),
             ("strip_punctuation", {}, "(don't) -- @you #tag", ["don't", "you", "#tag"]),
+            (
+                "strip_symbols",
+                {},
+                "$5 ~a+b=° €™ ❤️ @a|b→ #a|b→",
+                ["5", "a+b", "❤️", "@a|b", "#a|b→"],
+            ),
             ("replace", {"pattern": "a", "replacement": "b"}, "a @a #a", ["b", "@b", "#a"]),
             # `@` is punctuation, so it is also replaced
             (

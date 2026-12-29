@@ -41,6 +41,14 @@ EMOJI = (
 # can be kept. A symbol followed by U+FE0E is displayed as text, so it is matched before emojis are
 SYMBOL = rf"\p{{S}}\x{{FE0E}}|({EMOJI})|\p{{S}}"
 
+# Symbols at the start or end of text. Whether a symbol is part of an emoji can depend on the
+# character next to it, so that character is matched as group 1, and has to be kept. At the start,
+# the next character can't be one that turns a symbol into an emoji. At the end, the previous
+# character can't be one that joins a symbol to an emoji
+_TEXT_SYMBOLS = r"(?:\p{S}\x{FE0E}|[\p{S}--\p{EPres}--\p{EMod}--\p{RI}])+"
+START_SYMBOLS = rf"^{_TEXT_SYMBOLS}([^\x{{FE0F}}\x{{200D}}\p{{EMod}}]|$)"
+END_SYMBOLS = rf"([^\x{{200D}}]){_TEXT_SYMBOLS}$"
+
 # Characters that are invisible inside a word and don't split it, e.g. a soft hyphen
 INVISIBLE_JOINER = r"[\p{wb=Format}\x{200C}\x{200D}]"
 

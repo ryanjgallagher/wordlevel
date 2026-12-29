@@ -6,6 +6,7 @@ from wordlevel.tokenization.core.text import (
     escape_replacement,
     replace_pattern,
     replace_symbols,
+    strip_symbols,
 )
 
 
@@ -61,3 +62,32 @@ class TestReplaceSymbols:
     )
     def test_kept(self, text):
         assert pl.select(replace_symbols(pl.lit(text), replacement="$0")).item() == text
+
+
+class TestStripSymbols:
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            pytest.param("$+a+b=\u20ac", "a+b", id="symbols"),
+            pytest.param("$+", "", id="only symbols"),
+            pytest.param("\u2764a\u2122", "a", id="displayed as text by default"),
+            pytest.param("\u231a\ufe0ea\u231a\ufe0e", "a", id="emojis displayed as text by U+FE0E"),
+            pytest.param("$\U0001f602$", "\U0001f602", id="around emoji by default"),
+            pytest.param("$\u2764\ufe0f$", "\u2764\ufe0f", id="around emoji with U+FE0F"),
+            pytest.param(
+                "$\u261d\U0001f3fd$", "\u261d\U0001f3fd", id="around emoji with skin tone"
+            ),
+            pytest.param(
+                "$\U0001f469\u200d\u2695$",
+                "\U0001f469\u200d\u2695",
+                id="around joined emojis ending in a symbol",
+            ),
+            pytest.param(
+                "$\u2764\u200d\U0001f525$",
+                "\u2764\u200d\U0001f525",
+                id="around joined emojis starting with a symbol",
+            ),
+        ],
+    )
+    def test_strips_all_but_emojis(self, text, expected):
+        assert pl.select(strip_symbols(pl.lit(text))).item() == expected
