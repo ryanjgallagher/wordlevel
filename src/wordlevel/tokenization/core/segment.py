@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 
 import polars as pl
 
@@ -10,7 +10,7 @@ from wordlevel.tokenization.core.fragments import (
     merge_in_text_order,
     new_fragment,
 )
-from wordlevel.tokenization.core.regex import NON_WHITESPACE, VISIBLE
+from wordlevel.tokenization.core.regex import NON_WHITESPACE, VISIBLE, build_word_pattern
 
 
 def segment_fragments(fragments: pl.Expr, segmenter: Callable[[pl.Expr], pl.Expr]) -> pl.Expr:
@@ -54,6 +54,41 @@ def segment_by_whitespace(text: pl.Expr) -> pl.Expr:
         An expression for the list of tokens
     """
     return segment_by_token_pattern(text, pattern=NON_WHITESPACE)
+
+
+def segment_by_words(
+    text: pl.Expr,
+    letter_medials: Collection[str],
+    digit_medials: Collection[str],
+    mixed_medials: Collection[str],
+) -> pl.Expr:
+    """
+    Splits text into words made of letters, digits, or both.
+
+    Letters and digits that are next to each other are part of the same word. A medial is a single
+    character that joins the letters or digits on either side of it into one word, e.g. the
+    apostrophe in `won't`. All other visible text between words leaves a gap.
+
+    Args:
+        text:
+            The text to split into tokens
+        letter_medials:
+            The characters that can join two letters
+        digit_medials:
+            The characters that can join two digits
+        mixed_medials:
+            The characters that can join a letter and a digit, in either order
+
+    Returns:
+        An expression for the list of tokens, with null for each gap
+    """
+    pattern = build_word_pattern(
+        letter_medials=letter_medials,
+        digit_medials=digit_medials,
+        mixed_medials=mixed_medials,
+    )
+
+    return segment_by_token_pattern(text, pattern=pattern)
 
 
 def segment_by_token_pattern(text: pl.Expr, pattern: str) -> pl.Expr:
