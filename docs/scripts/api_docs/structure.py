@@ -25,6 +25,11 @@ COMPARISON = "wordlevel.comparison.comparison.Comparison"
 COMPARISON_MODULE = "wordlevel.comparison.comparison"
 SCORER = "wordlevel.comparison.score.ComparisonScorer"
 EXCLUDER = "wordlevel.comparison.exclude.ComparisonExcluder"
+TOKENIZER = "wordlevel.tokenization.tokenizer.Tokenizer"
+TOKENIZER_TEXT = "wordlevel.tokenization.text.TokenizerText"
+TOKENIZER_SEGMENTER = "wordlevel.tokenization.segment.TokenizerSegmenter"
+TOKENIZER_TOKEN = "wordlevel.tokenization.token.TokenizerToken"
+NAMED_PATTERN = "wordlevel.tokenization.patterns.NamedPattern"
 LEXICONS = "wordlevel.lexicons.lexicon.LexiconLoader"
 LEXICON = "wordlevel.lexicons.core.load.Lexicon"
 
@@ -83,6 +88,28 @@ API: tuple[Section, ...] = (
         ),
     ),
     Section(
+        "Tokenizer",
+        index=Overview(TOKENIZER),
+        children=(
+            Section(
+                "Text",
+                index=SUMMARY_TABLE,
+                children=(methods(TOKENIZER_TEXT, title="Tokenizer.text.{name}"),),
+            ),
+            Section(
+                "Segment",
+                index=SUMMARY_TABLE,
+                children=(methods(TOKENIZER_SEGMENTER, title="Tokenizer.segment.{name}"),),
+            ),
+            Section(
+                "Token",
+                index=SUMMARY_TABLE,
+                children=(methods(TOKENIZER_TOKEN, title="Tokenizer.token.{name}"),),
+            ),
+            page(NAMED_PATTERN),
+        ),
+    ),
+    Section(
         "Lexicons",
         index=None,
         children=(
@@ -123,9 +150,11 @@ API: tuple[Section, ...] = (
         "Types",
         index=SUMMARY_TABLE,
         children=(
+            page("wordlevel.tokenization.state.ApplyToGuarded"),
             page("wordlevel.catalog.constructors.DictOfFreqs"),
             page("wordlevel.comparison.core.exclude.ExcludeCorpus"),
             page("wordlevel.catalog.constructors.ListOfFreqs"),
+            page("wordlevel.tokenization.text.NormalizationForm"),
             page("wordlevel.comparison.core.normalization.NormalizeBy"),
             page("wordlevel.comparison.core.exclude.RankTies"),
             page("wordlevel.comparison.core.score.lexicon.ScoredInOneLexicon"),

@@ -71,8 +71,7 @@ class Tokenizer:
 
     def preview(self, texts: str | Sequence[str]) -> list[list[str]]:
         """
-        Tokenizes example texts according to the declared tokenization and returns them for
-        inspection.
+        Tokenizes example texts using the declared steps, for inspection.
 
         Args:
             texts:

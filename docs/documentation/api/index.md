@@ -21,6 +21,14 @@ generated from the source, so it always describes the version you have installed
 
     [:octicons-arrow-right-24: Comparison](comparison/index.md)
 
+-   __Tokenizers__
+
+    ---
+
+    Clean text, split it into tokens, and transform or exclude those tokens.
+
+    [:octicons-arrow-right-24: Tokenizer](tokenizer/index.md)
+
 -   __Lexicons__
 
     ---

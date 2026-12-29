@@ -34,6 +34,17 @@ if TYPE_CHECKING:
 
 
 NormalizationForm: TypeAlias = Literal["NFC", "NFD", "NFKC", "NFKD"]
+"""
+The Unicode normalization form to normalize text with.
+
+The [forms defined by Unicode](https://www.unicode.org/reports/tr15/) are:
+
+- `"NFC"`: Combines letters with their accents, e.g. `é` is stored as one character
+- `"NFD"`: Separates letters from their accents, e.g. `é` is stored as two characters
+- `"NFKC"`: The same as `"NFC"`, but also replaces some characters with simpler ones, e.g. the
+  ligature `ﬁ` becomes `fi`
+- `"NFKD"`: The same as `"NFD"`, but also replaces some characters with simpler ones
+"""
 
 
 class TokenizerText:
