@@ -42,6 +42,27 @@ class TestApplyToGuarded:
                 "$5 €5 a+b=c x<y 20° →z ^ ™ 😂 ❤️ @a|b~c #a|b~c",
                 ["-5", "-5", "a-b-c", "x-y", "20-", "-z", "-", "-", "😂", "❤️", "@a-b-c", "#a|b~c"],
             ),
+            # Tokens that only contain an excluded token, or that have a different case, are kept
+            (
+                "exclude",
+                {"tokens": ["the", "@the", "#the"]},
+                "the The then cat @the #the",
+                ["The", "then", "cat", "#the"],
+            ),
+            # The pattern can match anywhere in a token
+            (
+                "exclude_by_pattern",
+                {"pattern": r"\d"},
+                "42 mp3 4th cat @42 #42",
+                ["cat", "#42"],
+            ),
+            # The pattern has to match the whole token
+            (
+                "exclude_by_pattern",
+                {"pattern": r"^[@#]?\d+$"},
+                "42 mp3 4th cat @42 #42",
+                ["mp3", "4th", "cat", "#42"],
+            ),
         ],
     )
     def test_applies_to_ordinary_and_selected_guarded_text(self, method, kwargs, text, expected):
@@ -53,3 +74,15 @@ class TestApplyToGuarded:
         transformed = getattr(segmented.token, method)(**kwargs, apply_to_guarded=[MENTION])
 
         assert transformed.preview(text) == [expected]
+
+
+class TestExclude:
+    def test_single_string_is_one_token(self):
+        tokenizer = Tokenizer().segment.by_whitespace().token.exclude("the")
+
+        assert tokenizer.preview("the t h e") == [["t", "h", "e"]]
+
+    def test_order_of_tokens_does_not_affect_equality(self):
+        segmented = Tokenizer().segment.by_whitespace()
+
+        assert segmented.token.exclude(["a", "the"]) == segmented.token.exclude(["the", "a"])

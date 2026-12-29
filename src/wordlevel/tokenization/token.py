@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 from typing import TYPE_CHECKING, Any
 
 import polars as pl
@@ -327,4 +327,85 @@ class TokenizerToken:
             transform=lambda token: replace_symbols(token, replacement=replacement),
             apply_to_guarded=apply_to_guarded,
             parameters={"replacement": replacement},
+        )
+
+    def exclude(
+        self, tokens: str | Collection[str], apply_to_guarded: ApplyToGuarded = False
+    ) -> Tokenizer:
+        """
+        Removes the given tokens, e.g. stop words.
+
+        Tokens have to match exactly, including their case, and are compared as they are when this
+        step runs. For example, if text is lowercased first, excluding `"The"` does not remove
+        anything. Similarly, excluding `"the"` does not remove `"the,"` unless its punctuation is
+        stripped first.
+
+        To remove tokens using a regex, see
+        [`exclude_by_pattern`][wordlevel.tokenization.token.TokenizerToken.exclude_by_pattern].
+
+        Args:
+            tokens:
+                The tokens to remove. A single string is treated as one token
+            apply_to_guarded:
+                Whether to also remove matching tokens from all guarded text (`True`), none of it
+                (`False`), or only the text guarded by the given patterns
+
+        Returns:
+            A new `Tokenizer` that removes the tokens
+
+        Raises:
+            TypeError: If `apply_to_guarded` is not a boolean or a collection of named patterns.
+        """
+        excluded_tokens = frozenset([tokens] if isinstance(tokens, str) else tokens)
+
+        def remove_excluded(token: pl.Expr) -> pl.Expr:
+            is_excluded = token.is_in(list(excluded_tokens))
+            return pl.when(is_excluded).then(pl.lit("")).otherwise(token)
+
+        return self._add_step(
+            name="token.exclude",
+            transform=remove_excluded,
+            apply_to_guarded=apply_to_guarded,
+            parameters={"tokens": excluded_tokens},
+        )
+
+    def exclude_by_pattern(
+        self, pattern: str, apply_to_guarded: ApplyToGuarded = False
+    ) -> Tokenizer:
+        r"""
+        Removes tokens that contain a match of a pattern.
+
+        The match can be anywhere in the token. To only remove tokens that match as a whole, use
+        `^` and `$`. For example, `\d` removes both `"42"` and `"mp3"`, while `^\d+$` only removes
+        `"42"`.
+
+        Patterns use [Rust regex syntax](https://docs.rs/regex/latest/regex/#syntax), which has no
+        lookahead, lookbehind or backreferences.
+
+        To remove specific tokens, see
+        [`exclude`][wordlevel.tokenization.token.TokenizerToken.exclude].
+
+        Args:
+            pattern:
+                The regex to search for in each token
+            apply_to_guarded:
+                Whether to also remove matching tokens from all guarded text (`True`), none of it
+                (`False`), or only the text guarded by the given patterns
+
+        Returns:
+            A new `Tokenizer` that removes tokens matching the pattern
+
+        Raises:
+            TypeError: If `apply_to_guarded` is not a boolean or a collection of named patterns.
+        """
+
+        def remove_excluded(token: pl.Expr) -> pl.Expr:
+            is_excluded = token.str.contains(pattern)
+            return pl.when(is_excluded).then(pl.lit("")).otherwise(token)
+
+        return self._add_step(
+            name="token.exclude_by_pattern",
+            transform=remove_excluded,
+            apply_to_guarded=apply_to_guarded,
+            parameters={"pattern": pattern},
         )
