@@ -4,24 +4,59 @@ from wordlevel.patterns.pattern import NamedPattern
 from wordlevel.tokenization.tokenizer import Tokenizer
 
 
-HASHTAG = NamedPattern(name="hashtag", search_pattern=r"#\w+")
-MENTION = NamedPattern(name="mention", search_pattern=r"@\w+")
+# These also match punctuation and symbols, so that methods that change them can be tested
+HASHTAG = NamedPattern(name="hashtag", search_pattern=r"#[^\s@]+")
+MENTION = NamedPattern(name="mention", search_pattern=r"@[^\s#]+")
 
 
 class TestApplyToGuarded:
     @pytest.mark.parametrize(
-        ("method", "text", "expected"),
+        ("method", "kwargs", "text", "expected"),
         [
-            ("lowercase", "Hi @You #Tag", ["hi", "@you", "#Tag"]),
+            ("lowercase", {}, "Hi @You #Tag", ["hi", "@you", "#Tag"]),
+            # The text has an `é` stored as one character, an `é` stored as two, and ligatures
+            (
+                "normalize",
+                {"normalization_form": "NFC"},
+                "\u00e9 e\u0301 ﬁ @ﬁ #ﬁ",
+                ["\u00e9", "\u00e9", "ﬁ", "@ﬁ", "#ﬁ"],
+            ),
+            (
+                "normalize",
+                {"normalization_form": "NFD"},
+                "\u00e9 e\u0301 ﬁ @ﬁ #ﬁ",
+                ["e\u0301", "e\u0301", "ﬁ", "@ﬁ", "#ﬁ"],
+            ),
+            (
+                "normalize",
+                {"normalization_form": "NFKC"},
+                "\u00e9 e\u0301 ﬁ @ﬁ #ﬁ",
+                ["\u00e9", "\u00e9", "fi", "@fi", "#ﬁ"],
+            ),
+            (
+                "normalize",
+                {"normalization_form": "NFKD"},
+                "\u00e9 e\u0301 ﬁ @ﬁ #ﬁ",
+                ["e\u0301", "e\u0301", "fi", "@fi", "#ﬁ"],
+            ),
+            ("normalize_quotes", {}, "a’ @a’ #a’", ["a'", "@a'", "#a’"]),
+            # An en dash, em dash, minus sign and underscore are not hyphens, so they don't change
+            (
+                "normalize_hyphens",
+                {},
+                "a\u2010b a\u2011b \u2013 \u2014 \u2212 _ @a\u2010b #a\u2010b",
+                ["a-b", "a-b", "\u2013", "\u2014", "\u2212", "_", "@a-b", "#a\u2010b"],
+            ),
+            ("remove_invisible", {}, "a\u00adb @a\u00adb #a\u00adb", ["ab", "@ab", "#a\u00adb"]),
         ],
     )
-    def test_applies_to_ordinary_and_selected_guarded_text(self, method, text, expected):
+    def test_applies_to_ordinary_and_selected_guarded_text(self, method, kwargs, text, expected):
         """
         Hashtags and mentions are guarded, and all other text is not. The method is told to apply
         to guarded mentions, so it changes everything except for hashtags.
         """
         guarded = Tokenizer().text.guard(HASHTAG, MENTION)
-        transformed = getattr(guarded.text, method)(apply_to_guarded=[MENTION])
+        transformed = getattr(guarded.text, method)(**kwargs, apply_to_guarded=[MENTION])
 
         assert transformed.segment.by_whitespace().preview(text) == [expected]
 

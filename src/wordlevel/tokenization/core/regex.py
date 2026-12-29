@@ -20,6 +20,19 @@ EDGE_PUNCTUATION = rf"^{PUNCTUATION}+|{PUNCTUATION}+$"
 # Characters that are invisible inside a word and don't split it, e.g. a soft hyphen
 INVISIBLE_JOINER = r"[\p{wb=Format}\x{200C}\x{200D}]"
 
+# Invisible characters that are not part of a word's spelling, e.g. a soft hyphen. Emoji can have an
+# invisible character after them that they need. An emoji and that character are matched together as
+# group 1, so replacing matches with `$1` keeps them, and removes everything else
+INVISIBLE = (
+    r"(\p{Emoji}[\x{FE0E}\x{FE0F}])"
+    r"|[\x{00AD}\x{061C}\x{200E}\x{200F}\x{202A}-\x{202E}\x{2060}\x{2066}-\x{2069}\x{FEFF}"
+    r"\x{FE00}-\x{FE0F}\x{E0100}-\x{E01EF}]"
+)
+
+# These include the low and reversed quotes, e.g. the opening quote in German
+SINGLE_QUOTE = r"[\x{2018}-\x{201B}\x{02BC}]"
+DOUBLE_QUOTE = r"[\x{201C}-\x{201F}]"
+
 # Medials are characters that join the letters or digits on either side of them into one word.
 # Non-ASCII characters are escaped because some of them look identical
 HYPHENS = (
