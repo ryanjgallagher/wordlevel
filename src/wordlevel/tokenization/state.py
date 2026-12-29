@@ -7,8 +7,8 @@ from typing import Any, TypeAlias
 
 import polars as pl
 
-from wordlevel.patterns.pattern import NamedPattern
 from wordlevel.tokenization.core.fragments import fragments_to_tokens, string_to_fragment
+from wordlevel.tokenization.patterns import NamedPattern
 
 
 ApplyToGuarded: TypeAlias = bool | Iterable[NamedPattern]

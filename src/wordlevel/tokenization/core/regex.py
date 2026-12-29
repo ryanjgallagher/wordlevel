@@ -17,6 +17,30 @@ PUNCTUATION = r"\p{P}"
 # Punctuation at the start or end of text
 EDGE_PUNCTUATION = rf"^{PUNCTUATION}+|{PUNCTUATION}+$"
 
+# A character that can be displayed as either text or an emoji is only matched if it is displayed as
+# an emoji, e.g. a heart followed by U+FE0F. On its own, it is displayed as text
+_EXTENDERS = r"\p{gcb=Extend}*"
+EMOJI = (
+    # Emojis joined by zero-width joiners, e.g. a health worker
+    rf"(?:\p{{ExtPict}}{_EXTENDERS}(?:\x{{200D}}\p{{ExtPict}}{_EXTENDERS})+"
+    # Flags
+    rf"|\p{{RI}}\p{{RI}}{_EXTENDERS}"
+    # Keycaps, e.g. a digit in a box
+    rf"|[0-9#*]\x{{FE0F}}?\x{{20E3}}{_EXTENDERS}"
+    # Characters followed by U+FE0F, which displays them as emojis
+    rf"|\p{{Emoji}}\x{{FE0F}}{_EXTENDERS}"
+    # Emojis with a skin tone
+    rf"|\p{{EBase}}\p{{EMod}}{_EXTENDERS}"
+    # Characters that are displayed as emojis by default
+    rf"|[\p{{EPres}}--\p{{RI}}]{_EXTENDERS}"
+    # Half of a flag
+    rf"|\p{{RI}}{_EXTENDERS})"
+)
+
+# Symbols are any that are not displayed as an emoji. Emojis are matched as group 1, so that they
+# can be kept. A symbol followed by U+FE0E is displayed as text, so it is matched before emojis are
+SYMBOL = rf"\p{{S}}\x{{FE0E}}|({EMOJI})|\p{{S}}"
+
 # Characters that are invisible inside a word and don't split it, e.g. a soft hyphen
 INVISIBLE_JOINER = r"[\p{wb=Format}\x{200C}\x{200D}]"
 

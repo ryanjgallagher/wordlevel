@@ -1,6 +1,6 @@
 import pytest
 
-from wordlevel.patterns.pattern import NamedPattern
+from wordlevel.tokenization.patterns import NamedPattern
 from wordlevel.tokenization.tokenizer import Tokenizer
 
 
@@ -12,8 +12,23 @@ MENTION = NamedPattern(name="mention", search_pattern=r"@[^\s#]+")
 class TestApplyToGuarded:
     @pytest.mark.parametrize(
         ("method", "kwargs", "text", "expected"),
+        # In every row, the text starting with `#` is guarded and not selected, so it never changes
         [
             ("lowercase", {}, "Hi @You #Tag", ["hi", "@you", "#Tag"]),
+            ("replace", {"pattern": "a", "replacement": "b"}, "a @a #a", ["b", "@b", "#a"]),
+            # `@` is punctuation, so it is also replaced
+            (
+                "replace_punctuation",
+                {"replacement": "~"},
+                "won't (well-known)! “a_b”… ¿c? @d.e/f #d.e/f",
+                ["won~t", "~well~known~~", "~a~b~~", "~c~", "~d~e~f", "#d.e/f"],
+            ),
+            (
+                "replace_symbols",
+                {"replacement": "-"},
+                "$5 €5 a+b=c x<y 20° →z ^ ™ 😂 ❤️ @a|b~c #a|b~c",
+                ["-5", "-5", "a-b-c", "x-y", "20-", "-z", "-", "-", "😂", "❤️", "@a-b-c", "#a|b~c"],
+            ),
             # The text has an `é` stored as one character, an `é` stored as two, and ligatures
             (
                 "normalize",

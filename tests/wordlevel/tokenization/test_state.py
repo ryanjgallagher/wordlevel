@@ -1,6 +1,6 @@
 import pytest
 
-from wordlevel.patterns.pattern import NamedPattern
+from wordlevel.tokenization.patterns import NamedPattern
 from wordlevel.tokenization.state import parse_apply_to_guarded
 from wordlevel.tokenization.tokenizer import Tokenizer
 

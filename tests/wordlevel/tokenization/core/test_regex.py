@@ -16,7 +16,7 @@ def replace_all(text, pattern, replacement):
 def test_unicode_version():
     """
     Polars' regexes use Unicode 16. If this fails, then Polars has updated its Unicode version, so
-    characters may match differently in the regexes of both `tokenization` and `patterns`.
+    characters may match differently in the tokenizer's regexes and in its named patterns.
     """
     assert contains("a", r"\p{Age=16.0}")
 

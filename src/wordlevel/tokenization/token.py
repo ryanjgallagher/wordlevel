@@ -6,7 +6,12 @@ from typing import TYPE_CHECKING, Any
 import polars as pl
 
 from wordlevel.tokenization.core.fragments import apply_to_fragments
-from wordlevel.tokenization.core.regex import EDGE_PUNCTUATION
+from wordlevel.tokenization.core.regex import EDGE_PUNCTUATION, PUNCTUATION
+from wordlevel.tokenization.core.text import (
+    escape_replacement,
+    replace_pattern,
+    replace_symbols,
+)
 from wordlevel.tokenization.state import (
     ApplyToGuarded,
     TokenizationStep,
@@ -98,4 +103,126 @@ class TokenizerToken:
             name="token.strip_punctuation",
             transform=lambda token: token.str.replace_all(EDGE_PUNCTUATION, ""),
             apply_to_guarded=apply_to_guarded,
+        )
+
+    def replace(
+        self,
+        pattern: str,
+        replacement: str,
+        literal: bool = False,
+        apply_to_guarded: ApplyToGuarded = False,
+    ) -> Tokenizer:
+        """
+        Replaces every match of a pattern within each token.
+
+        Tokens are not split by this method, even if the replacement contains a space. Tokens
+        that are left empty are removed. To replace matches before text is segmented instead, see
+        [`text.replace`][wordlevel.tokenization.text.TokenizerText.replace].
+
+        Patterns use [Rust regex syntax](https://docs.rs/regex/latest/regex/#syntax), which has no
+        lookahead, lookbehind or backreferences.
+
+        Args:
+            pattern:
+                The regex to replace the matches of, or the exact text to replace if `literal=True`
+            replacement:
+                The text to replace each match with. If `literal=False`, `$1` refers to the first
+                group of the pattern, `$0` refers to the whole match, and `$$` is a dollar sign. If
+                text comes right after a group, use braces, e.g. `${1}x`. Otherwise, `$1x` refers
+                to a group named `1x`, and nothing is inserted for it
+            literal:
+                Whether to treat the pattern and the replacement as exact text, rather than as a
+                regex and a replacement that can refer to its groups
+            apply_to_guarded:
+                Whether to also replace matches in all guarded text (`True`), none of it (`False`),
+                or only the text guarded by the given patterns
+
+        Returns:
+            A new `Tokenizer` that replaces matches within tokens
+
+        Raises:
+            TypeError: If `apply_to_guarded` is not a boolean or a collection of named patterns.
+        """
+
+        def replace_matches(token: pl.Expr) -> pl.Expr:
+            return replace_pattern(token, pattern=pattern, replacement=replacement, literal=literal)
+
+        return self._add_step(
+            name="token.replace",
+            transform=replace_matches,
+            apply_to_guarded=apply_to_guarded,
+            parameters={"pattern": pattern, "replacement": replacement, "literal": literal},
+        )
+
+    def replace_punctuation(
+        self, replacement: str, apply_to_guarded: ApplyToGuarded = False
+    ) -> Tokenizer:
+        """
+        Replaces all punctuation within each token.
+
+        For example, if the replacement is the empty string, `"won't"` becomes `"wont"` and
+        `"3.14"` becomes `"314"`. To only remove punctuation from the start and end of tokens, see
+        [`strip_punctuation`][wordlevel.tokenization.token.TokenizerToken.strip_punctuation].
+
+        Tokens are not split by this method, even if the replacement contains a space. Tokens
+        that are left empty are removed.
+
+        Symbols such as `$` and `+` are not considered punctuation. To replace them, see
+        [`replace_symbols`][wordlevel.tokenization.token.TokenizerToken.replace_symbols].
+
+        Args:
+            replacement:
+                The text to replace each punctuation character with
+            apply_to_guarded:
+                Whether to also replace punctuation in all guarded text (`True`), none of it
+                (`False`), or only the text guarded by the given patterns
+
+        Returns:
+            A new `Tokenizer` that replaces punctuation within tokens
+
+        Raises:
+            TypeError: If `apply_to_guarded` is not a boolean or a collection of named patterns.
+        """
+        escaped_replacement = escape_replacement(replacement)
+
+        return self._add_step(
+            name="token.replace_punctuation",
+            transform=lambda token: token.str.replace_all(PUNCTUATION, escaped_replacement),
+            apply_to_guarded=apply_to_guarded,
+            parameters={"replacement": replacement},
+        )
+
+    def replace_symbols(
+        self, replacement: str, apply_to_guarded: ApplyToGuarded = False
+    ) -> Tokenizer:
+        """
+        Replaces all symbols within each token, e.g. `$` and `+`.
+
+        Tokens are not split by this method, even if the replacement contains a space. Tokens
+        that are left empty are removed.
+
+        Punctuation is not considered a symbol. To replace it, see
+        [`replace_punctuation`][wordlevel.tokenization.token.TokenizerToken.replace_punctuation].
+
+        Emojis are also not considered symbols. Some characters can be either, depending on how
+        they are displayed, e.g. `❤` is a symbol and `❤️` is an emoji.
+
+        Args:
+            replacement:
+                The text to replace each symbol with
+            apply_to_guarded:
+                Whether to also replace symbols in all guarded text (`True`), none of it (`False`),
+                or only the text guarded by the given patterns
+
+        Returns:
+            A new `Tokenizer` that replaces symbols within tokens
+
+        Raises:
+            TypeError: If `apply_to_guarded` is not a boolean or a collection of named patterns.
+        """
+        return self._add_step(
+            name="token.replace_symbols",
+            transform=lambda token: replace_symbols(token, replacement=replacement),
+            apply_to_guarded=apply_to_guarded,
+            parameters={"replacement": replacement},
         )
