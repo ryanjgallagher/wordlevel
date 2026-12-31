@@ -2,7 +2,7 @@ import warnings
 
 import pytest
 
-from wordlevel.tokenization.patterns import NamedPattern
+from wordlevel.tokenization.patterns import NamedPattern, patterns
 from wordlevel.tokenization.state import parse_apply_to_guarded
 from wordlevel.tokenization.tokenizer import Tokenizer
 
@@ -52,6 +52,34 @@ class TestValidatePatterns:
         ],
     )
     def test_does_not_warn_if_replacement_cannot_be_split(self, tokenizer):
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            tokenizer._state.validate_patterns()
+
+    @pytest.mark.parametrize(
+        "tokenizer",
+        [
+            pytest.param(
+                Tokenizer().text.guard(patterns.numbers(), patterns.urls()), id="same step"
+            ),
+            pytest.param(
+                Tokenizer().text.exclude(patterns.numbers()).text.guard(patterns.urls()),
+                id="different steps",
+            ),
+        ],
+    )
+    def test_warns_if_pattern_is_used_before_one_that_contains_it(self, tokenizer):
+        with pytest.warns(UserWarning, match=r"'urls' is used after .*\['numbers'\]"):
+            tokenizer._state.validate_patterns()
+
+    def test_does_not_warn_if_pattern_was_first_used_before_those_it_contains(self):
+        urls = patterns.urls()
+        tokenizer = (
+            Tokenizer()
+            .text.guard(urls, patterns.emoji(), patterns.numbers())
+            .text.replace(urls, "<url>")
+        )
+
         with warnings.catch_warnings():
             warnings.simplefilter("error")
             tokenizer._state.validate_patterns()

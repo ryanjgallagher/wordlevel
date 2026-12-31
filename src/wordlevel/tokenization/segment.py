@@ -102,8 +102,9 @@ class TokenizerSegmenter:
         - Colons and slashes join digits, e.g. `10:30` and `9/11`, but semicolons do not
         - Underscores do not join anything, e.g. `"snake_case"` is split into `"snake"` and `"case"`
 
-        Emoji are removed, just like other symbols, and URLs are split into several pieces. To keep
-        them as tokens, guard them first using `text.guard`.
+        Emojis are removed, just like other symbols, and URLs are split into several pieces. To keep
+        them as tokens, first guard them with `text.guard`, using `wl.patterns.emoji` and
+        `wl.patterns.urls`.
 
         Languages that are written without spaces between words, e.g. Chinese and Thai, are not
         currently fully supported. Their text is kept, but the words in it are not separated from
