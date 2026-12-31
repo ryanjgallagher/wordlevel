@@ -11,6 +11,7 @@ from wordlevel.tokenization.core.fragments import (
     GUARDED_BY_FIELD,
     TEXT_FIELD,
     apply_to_fragments,
+    fragment_is_transformed,
     merge_in_text_order,
     new_fragment,
 )
@@ -310,3 +311,79 @@ def replace_named_pattern(
         apply_to_guarded=selected_names,
         non_guarded_leaves_gap=False,
     )
+
+
+def exclude_pattern(
+    fragments: pl.Expr,
+    name: str | None,
+    search_pattern: str,
+    full_match_pattern: str | None,
+    apply_to_guarded: bool | frozenset[str],
+) -> pl.Expr:
+    """
+    Removes the matches of a pattern, leaving a gap in place of each one. The text on either side
+    of a match is split into separate fragments, which are still guarded if the text was.
+
+    If the pattern is named, any text that it already guards is removed as a whole, without
+    searching it again. It may have changed since it was guarded, so it might not match the pattern
+    anymore.
+
+    Args:
+        fragments:
+            The fragments of each document
+        name:
+            The name of the pattern, which labels the text that it guards. If `None`, the pattern
+            does not guard any text
+        search_pattern:
+            The regex that finds the text to remove
+        full_match_pattern:
+            The regex that the whole of the text found by `search_pattern` must also match to be
+            removed. If `None`, everything that `search_pattern` finds is removed
+        apply_to_guarded:
+            Whether to also search all text guarded by other patterns (`True`), none of it
+            (`False`), or only the text guarded by the patterns with the given names
+
+    Returns:
+        An expression for each document's fragments, with a gap in place of each match
+    """
+    # Each element is a fragment
+    text = pl.element().struct.field(TEXT_FIELD)
+    guarded_by = pl.element().struct.field(GUARDED_BY_FIELD)
+
+    if name is None:
+        is_guarded_by_pattern = pl.lit(False)
+    else:
+        is_guarded_by_pattern = guarded_by == name
+
+    # Every fragment becomes a list of slices, with a single slice if it is not searched
+    match_slice = pl.struct(text.alias(TEXT_FIELD), pl.lit(True).alias(IS_MATCH_FIELD))
+    unsearched_slice = pl.struct(text.alias(TEXT_FIELD), pl.lit(False).alias(IS_MATCH_FIELD))
+    searched_slices = split_by_pattern(
+        text, search_pattern=search_pattern, full_match_pattern=full_match_pattern
+    )
+    slices = (
+        pl.when(is_guarded_by_pattern)
+        .then(pl.concat_list(match_slice))
+        .when(fragment_is_transformed(text, guarded_by, apply_to_guarded))
+        .then(searched_slices)
+        .otherwise(pl.concat_list(unsearched_slice))
+    )
+
+    # The slices are flattened into a single list, and each one keeps the label of its fragment
+    flat_slices = slices.explode(empty_as_null=False)
+    slice_text = flat_slices.struct.field(TEXT_FIELD)
+    slice_is_match = flat_slices.struct.field(IS_MATCH_FIELD)
+    slice_guarded_by = guarded_by.repeat_by(slices.list.len()).explode(empty_as_null=False)
+
+    # A match becomes a gap, where both fields are null
+    new_fragments = pl.struct(
+        pl.when(~slice_is_match).then(slice_text).alias(TEXT_FIELD),
+        pl.when(~slice_is_match).then(slice_guarded_by).alias(GUARDED_BY_FIELD),
+    )
+
+    # Whitespace is kept if it is not guarded, since it is still part of the text
+    is_gap = slice_is_match | slice_text.is_null()
+    is_visible = slice_text.str.contains(VISIBLE)
+    is_non_empty_text = slice_guarded_by.is_null() & (slice_text != "")
+
+    return fragments.list.eval(new_fragments.filter(is_gap | is_visible | is_non_empty_text))

@@ -99,7 +99,7 @@ def apply_to_fragments(
     guarded_by = fragment.struct.field(GUARDED_BY_FIELD)
 
     transformed_text = transform(text)
-    is_transformed = _fragment_is_transformed(text, guarded_by, apply_to_guarded)
+    is_transformed = fragment_is_transformed(text, guarded_by, apply_to_guarded)
     is_gap = _fragment_is_gap(transformed_text, guarded_by, non_guarded_leaves_gap)
 
     transformed_fragment = fragment.struct.with_fields(
@@ -162,12 +162,24 @@ def merge_in_text_order(between: pl.Expr, matches: pl.Expr) -> pl.Expr:
     return pl.concat_list(between, matches).list.gather(position)
 
 
-def _fragment_is_transformed(
+def fragment_is_transformed(
     text: pl.Expr, guarded_by: pl.Expr, apply_to_guarded: bool | frozenset[str]
 ) -> pl.Expr:
     """
     Determines whether a transform applies to a fragment. It always applies to non-guarded text,
     and never applies to gaps.
+
+    Args:
+        text:
+            The text of the fragment
+        guarded_by:
+            The name of the pattern that guards the fragment, or null if it is not guarded
+        apply_to_guarded:
+            Whether the transform also applies to all guarded text (`True`), none of it (`False`),
+            or only the text guarded by the patterns with the given names
+
+    Returns:
+        A boolean expression for whether the transform applies
     """
     is_non_guarded = guarded_by.is_null() & text.is_not_null()
 

@@ -5,6 +5,7 @@ from wordlevel.tokenization.core.fragments import string_to_fragment
 from wordlevel.tokenization.core.regex import PUNCTUATION
 from wordlevel.tokenization.core.text import (
     escape_replacement,
+    exclude_pattern,
     guard_named_pattern,
     replace_named_pattern,
     replace_pattern,
@@ -250,3 +251,54 @@ class TestReplaceNamedPattern:
         )
 
         assert replaced.item().to_list() == [{"text": None, "guarded_by": None}]
+
+
+class TestExcludePattern:
+    @pytest.mark.parametrize(
+        ("apply_to_guarded", "expected_url_fragments"),
+        [
+            pytest.param(
+                False, [{"text": "x.com/1/a", "guarded_by": "url"}], id="no other guarded text"
+            ),
+            pytest.param(
+                frozenset({"url"}),
+                [
+                    {"text": "x.com/", "guarded_by": "url"},
+                    {"text": None, "guarded_by": None},
+                    {"text": "/a", "guarded_by": "url"},
+                ],
+                id="text guarded by a listed pattern",
+            ),
+        ],
+    )
+    def test_matches_in_ordinary_text_and_selected_guarded_text_become_gaps(
+        self, apply_to_guarded, expected_url_fragments
+    ):
+        """
+        The pattern matches a digit with no letter after it, so `2b` is never removed. The text
+        `one` does not match the pattern, but it is removed because the pattern guards it.
+        """
+        fragments = [
+            {"text": "a1 2b", "guarded_by": None},
+            {"text": "one", "guarded_by": "digit"},
+            {"text": "x.com/1/a", "guarded_by": "url"},
+        ]
+        df = pl.DataFrame({"fragments": [fragments]})
+
+        excluded = df.select(
+            exclude_pattern(
+                pl.col("fragments"),
+                name="digit",
+                search_pattern=r"\d[a-z]?",
+                full_match_pattern=r"\d",
+                apply_to_guarded=apply_to_guarded,
+            )
+        )
+
+        assert excluded.item().to_list() == [
+            {"text": "a", "guarded_by": None},
+            {"text": None, "guarded_by": None},
+            {"text": " 2b", "guarded_by": None},
+            {"text": None, "guarded_by": None},
+            *expected_url_fragments,
+        ]

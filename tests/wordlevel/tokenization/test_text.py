@@ -16,6 +16,7 @@ class TestApplyToGuarded:
         [
             ("lowercase", {}, "Hi @You #Tag", ["hi", "@you", "#Tag"]),
             ("replace", {"pattern": "a", "replacement": "b"}, "a @a #a", ["b", "@b", "#a"]),
+            ("exclude", {"pattern": "a"}, "xay @xay #xay", ["x", "y", "@x", "y", "#xay"]),
             # `@` is punctuation, so it is also replaced
             (
                 "replace_punctuation",
@@ -89,6 +90,25 @@ class TestReplace:
         )
 
         assert tokenizer.preview("Hi, @you! #NLProc") == [["Hi", "@you!", "<tag>"]]
+
+
+class TestExclude:
+    def test_literal_pattern_is_not_a_regex(self):
+        tokenizer = Tokenizer().text.exclude(".", literal=True).segment.by_whitespace()
+
+        assert tokenizer.preview("a.b c") == [["a", "b", "c"]]
+
+    @pytest.mark.parametrize(
+        "tokenizer",
+        [
+            pytest.param(Tokenizer(), id="not guarded"),
+            pytest.param(Tokenizer().text.guard(HASHTAG), id="guarded"),
+        ],
+    )
+    def test_named_pattern(self, tokenizer):
+        excluded = tokenizer.text.exclude(HASHTAG).segment.by_whitespace()
+
+        assert excluded.preview("hi #tag you") == [["hi", "you"]]
 
 
 class TestGuard:
