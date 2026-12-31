@@ -6,6 +6,7 @@ from wordlevel.tokenization.core.regex import PUNCTUATION
 from wordlevel.tokenization.core.text import (
     escape_replacement,
     guard_named_pattern,
+    replace_named_pattern,
     replace_pattern,
     replace_symbols,
     strip_symbols,
@@ -193,3 +194,59 @@ class TestGuardNamedPattern:
         )
 
         assert guarded.item().to_list() == fragments
+
+
+class TestReplaceNamedPattern:
+    @pytest.mark.parametrize(
+        ("apply_to_guarded", "expected_url"),
+        [
+            pytest.param(False, "x.com/1", id="no other guarded text"),
+            pytest.param(frozenset({"url"}), "x.com/$0", id="text guarded by a listed pattern"),
+            pytest.param(True, "x.com/$0", id="all guarded text"),
+        ],
+    )
+    def test_replaces_ordinary_text_and_selected_guarded_text(self, apply_to_guarded, expected_url):
+        """
+        The pattern matches a digit with no letter after it, so `2b` is never replaced. The text
+        `one` does not match the pattern, but it is replaced because the pattern guards it. The
+        replacement is inserted as written, so `$0` does not refer to the match.
+        """
+        fragments = [
+            {"text": "1 2b", "guarded_by": None},
+            {"text": "one", "guarded_by": "digit"},
+            {"text": "x.com/1", "guarded_by": "url"},
+        ]
+        df = pl.DataFrame({"fragments": [fragments]})
+
+        replaced = df.select(
+            replace_named_pattern(
+                pl.col("fragments"),
+                name="digit",
+                search_pattern=r"\d[a-z]?",
+                full_match_pattern=r"\d",
+                replacement="$0",
+                apply_to_guarded=apply_to_guarded,
+            )
+        )
+
+        assert replaced.item().to_list() == [
+            {"text": "$0 2b", "guarded_by": None},
+            {"text": "$0", "guarded_by": "digit"},
+            {"text": expected_url, "guarded_by": "url"},
+        ]
+
+    def test_guarded_text_replaced_with_whitespace_leaves_a_gap(self):
+        df = pl.DataFrame({"fragments": [[{"text": "1", "guarded_by": "digit"}]]})
+
+        replaced = df.select(
+            replace_named_pattern(
+                pl.col("fragments"),
+                name="digit",
+                search_pattern=r"\d",
+                full_match_pattern=None,
+                replacement=" ",
+                apply_to_guarded=False,
+            )
+        )
+
+        assert replaced.item().to_list() == [{"text": None, "guarded_by": None}]

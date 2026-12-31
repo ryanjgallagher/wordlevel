@@ -1,3 +1,5 @@
+import warnings
+
 import pytest
 
 from wordlevel.tokenization.patterns import NamedPattern
@@ -32,4 +34,24 @@ class TestValidatePatterns:
         tokenizer = Tokenizer().text.lowercase(apply_to_guarded=[HASHTAG]).text.guard(HASHTAG)
 
         with pytest.warns(UserWarning, match="'hashtag'"):
+            tokenizer._state.validate_patterns()
+
+    def test_warns_if_replaced_pattern_is_not_guarded_first(self):
+        tokenizer = Tokenizer().text.replace(HASHTAG, "<tag>").text.guard(HASHTAG)
+
+        with pytest.warns(UserWarning, match="'<tag>'"):
+            tokenizer._state.validate_patterns()
+
+    @pytest.mark.parametrize(
+        "tokenizer",
+        [
+            pytest.param(
+                Tokenizer().text.guard(HASHTAG).text.replace(HASHTAG, "<tag>"), id="guarded first"
+            ),
+            pytest.param(Tokenizer().text.replace(HASHTAG, " "), id="replaced with a space"),
+        ],
+    )
+    def test_does_not_warn_if_replacement_cannot_be_split(self, tokenizer):
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
             tokenizer._state.validate_patterns()

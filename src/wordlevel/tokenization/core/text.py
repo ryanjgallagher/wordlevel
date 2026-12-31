@@ -10,6 +10,7 @@ import polars as pl
 from wordlevel.tokenization.core.fragments import (
     GUARDED_BY_FIELD,
     TEXT_FIELD,
+    apply_to_fragments,
     merge_in_text_order,
     new_fragment,
 )
@@ -234,4 +235,78 @@ def guard_named_pattern(
         .then(split_text)
         .otherwise(pl.concat_list(fragment))
         .explode(empty_as_null=False)
+    )
+
+
+def replace_named_pattern(
+    fragments: pl.Expr,
+    name: str,
+    search_pattern: str,
+    full_match_pattern: str | None,
+    replacement: str,
+    apply_to_guarded: bool | frozenset[str],
+) -> pl.Expr:
+    """
+    Replaces the matches of a named pattern, including any text that the pattern already guards.
+
+    Text that the pattern guards is replaced as a whole, without searching it again. It may have
+    changed since it was guarded, so it might not match the pattern anymore.
+
+    Guarded text is still guarded by the same pattern after its matches are replaced. If it is left
+    with no visible characters, it becomes a gap.
+
+    Args:
+        fragments:
+            The fragments of each document
+        name:
+            The name of the pattern, which labels the text that it guards
+        search_pattern:
+            The regex that finds the text to replace
+        full_match_pattern:
+            The regex that the whole of the text found by `search_pattern` must also match to be
+            replaced. If `None`, everything that `search_pattern` finds is replaced
+        replacement:
+            The text to replace each match with, which is inserted exactly as written
+        apply_to_guarded:
+            Whether to also search all text guarded by other patterns (`True`), none of it
+            (`False`), or only the text guarded by the patterns with the given names
+
+    Returns:
+        An expression for each document's fragments with the matches replaced
+    """
+
+    def replace_matches(text: pl.Expr) -> pl.Expr:
+        slices = split_by_pattern(
+            text, search_pattern=search_pattern, full_match_pattern=full_match_pattern
+        )
+
+        # Inside `slices.list.eval`, each element is a slice of the text, rather than a fragment
+        slice_text = pl.element().struct.field(TEXT_FIELD)
+        slice_is_match = pl.element().struct.field(IS_MATCH_FIELD)
+        replaced_slices = slices.list.eval(
+            pl.when(slice_is_match).then(pl.lit(replacement)).otherwise(slice_text)
+        )
+
+        # Here, each element is a fragment
+        guarded_by = pl.element().struct.field(GUARDED_BY_FIELD)
+
+        return (
+            pl.when(guarded_by == name)
+            .then(pl.lit(replacement))
+            .otherwise(replaced_slices.list.join(""))
+        )
+
+    # The text that the pattern guards is always replaced, so it is always selected
+    if not isinstance(apply_to_guarded, bool):
+        selected_names = apply_to_guarded.union({name})
+    elif apply_to_guarded:
+        selected_names = True
+    else:
+        selected_names = frozenset({name})
+
+    return apply_to_fragments(
+        fragments,
+        transform=replace_matches,
+        apply_to_guarded=selected_names,
+        non_guarded_leaves_gap=False,
     )

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import warnings
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, Literal, TypeAlias, get_args
 
@@ -17,6 +18,7 @@ from wordlevel.tokenization.core.regex import (
 from wordlevel.tokenization.core.text import (
     escape_replacement,
     guard_named_pattern,
+    replace_named_pattern,
     replace_pattern,
     replace_symbols,
 )
@@ -257,7 +259,7 @@ class TokenizerText:
 
     def replace(
         self,
-        pattern: str,
+        pattern: str | NamedPattern,
         replacement: str,
         literal: bool = False,
         apply_to_guarded: ApplyToGuarded = False,
@@ -271,20 +273,35 @@ class TokenizerText:
         Patterns use [Rust regex syntax](https://docs.rs/regex/latest/regex/#syntax), which has no
         lookahead, lookbehind or backreferences.
 
+        If the pattern is a `NamedPattern`, any text that it already guards is also replaced, and
+        the replacement is guarded in its place. That text is replaced as a whole, even if it has
+        changed since it was guarded. Text guarded by other patterns is only searched if
+        `apply_to_guarded` selects it. For example, if URLs and numbers are both guarded, then
+        replacing numbers does not change the `42` in `https://example.com/42`, unless
+        `apply_to_guarded` includes the pattern for URLs.
+
+        To keep a replacement such as `<url>` as a single token, guard the pattern before replacing
+        it. Otherwise, the replacement is ordinary text, and segmentation can split it or remove
+        its punctuation.
+
         Args:
             pattern:
-                The regex to replace the matches of, or the exact text to replace if `literal=True`
+                The regex to replace the matches of, or the exact text to replace if
+                `literal=True`. If it is a `NamedPattern`, the text that it matches is replaced
             replacement:
                 The text to replace each match with. If `literal=False`, `$1` refers to the first
                 group of the pattern, `$0` refers to the whole match, and `$$` is a dollar sign. If
                 text comes right after a group, use braces, e.g. `${1}x`. Otherwise, `$1x` refers
-                to a group named `1x`, and nothing is inserted for it
+                to a group named `1x`, and nothing is inserted for it. If the pattern is a
+                `NamedPattern`, the replacement is always inserted exactly as written
             literal:
                 Whether to treat the pattern and the replacement as exact text, rather than as a
-                regex and a replacement that can refer to its groups
+                regex and a replacement that can refer to its groups. This has no effect if the
+                pattern is a `NamedPattern`
             apply_to_guarded:
                 Whether to also replace matches in all guarded text (`True`), none of it (`False`),
-                or only the text guarded by the given patterns.
+                or only the text guarded by the given patterns. If the pattern is a `NamedPattern`,
+                the text that it guards is always replaced, so it does not need to be included
 
         Returns:
             A new `Tokenizer` that replaces matches before segmenting text
@@ -292,6 +309,40 @@ class TokenizerText:
         Raises:
             TypeError: If `apply_to_guarded` is not a boolean or a collection of named patterns.
         """
+        if isinstance(pattern, NamedPattern):
+            if literal:
+                warnings.warn(
+                    "`literal=True` has no effect when replacing the named pattern "
+                    f"{pattern.name!r}, since a `NamedPattern` is always a regex"
+                )
+
+            parsed_apply_to_guarded = parse_apply_to_guarded(apply_to_guarded)
+            guarded_names = get_guarded_names(parsed_apply_to_guarded)
+
+            def replace_named_matches(fragments: pl.Expr) -> pl.Expr:
+                return replace_named_pattern(
+                    fragments,
+                    name=pattern.name,
+                    search_pattern=pattern.search_pattern,
+                    full_match_pattern=pattern.full_match_pattern,
+                    replacement=replacement,
+                    apply_to_guarded=guarded_names,
+                )
+
+            step = TokenizationStep(
+                name="text.replace",
+                parameters={
+                    "pattern": pattern,
+                    "replacement": replacement,
+                    "literal": literal,
+                    "apply_to_guarded": parsed_apply_to_guarded,
+                },
+                expr=replace_named_matches,
+            )
+
+            return self._tokenizer._update_state(
+                text_steps=(*self._tokenizer._state.text_steps, step)
+            )
 
         def replace_matches(text: pl.Expr) -> pl.Expr:
             return replace_pattern(text, pattern=pattern, replacement=replacement, literal=literal)

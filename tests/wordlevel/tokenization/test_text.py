@@ -76,6 +76,21 @@ class TestApplyToGuarded:
         assert transformed.segment.by_whitespace().preview(text) == [expected]
 
 
+class TestReplace:
+    def test_replacement_for_guarded_pattern_is_guarded(self):
+        """
+        Splitting text into words removes punctuation, so `<tag>` is only kept if it is guarded.
+        """
+        tokenizer = (
+            Tokenizer()
+            .text.guard(HASHTAG, MENTION)
+            .text.replace(HASHTAG, "<tag>")
+            .segment.by_words()
+        )
+
+        assert tokenizer.preview("Hi, @you! #NLProc") == [["Hi", "@you!", "<tag>"]]
+
+
 class TestGuard:
     def test_guards_every_pattern(self):
         """

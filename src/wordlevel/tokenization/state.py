@@ -8,6 +8,7 @@ from typing import Any, TypeAlias
 import polars as pl
 
 from wordlevel.tokenization.core.fragments import fragments_to_tokens, string_to_fragment
+from wordlevel.tokenization.core.regex import VISIBLE
 from wordlevel.tokenization.patterns import NamedPattern
 
 
@@ -155,7 +156,8 @@ class TokenizerState:
         Checks that the named patterns used across the tokenizer's steps are consistent.
 
         Warns if a step's `apply_to_guarded` lists a pattern that is not guarded before the step
-        runs, since listing it has no effect.
+        runs, since listing it has no effect. Also warns if a named pattern is replaced with visible
+        text without being guarded first, since segmentation can split the replacement.
 
         Raises:
             ValueError: If two different patterns have the same name.
@@ -167,14 +169,20 @@ class TokenizerState:
         for step in (*self.text_steps, *self.token_steps):
             is_guard = step.name == "text.guard"
 
+            # `apply_to_guarded` is a boolean if the step does not list any specific patterns
+            listed_patterns = step.parameters.get("apply_to_guarded")
+            if not isinstance(listed_patterns, frozenset):
+                listed_patterns = frozenset()
+
+            # The pattern is a string if it is not a named pattern
+            target_pattern = step.parameters.get("pattern")
+
             if is_guard:
                 step_patterns = frozenset(step.parameters["patterns"])
+            elif isinstance(target_pattern, NamedPattern):
+                step_patterns = listed_patterns.union({target_pattern})
             else:
-                step_patterns = step.parameters.get("apply_to_guarded")
-
-            # The step does not use any specific patterns
-            if not isinstance(step_patterns, frozenset):
-                continue
+                step_patterns = listed_patterns
 
             # Guarded text is only labeled with a pattern's name, so names have to be unique
             for pattern in step_patterns:
@@ -190,10 +198,26 @@ class TokenizerState:
                 guarded_patterns = guarded_patterns.union(step_patterns)
                 continue
 
-            unguarded_names = {pattern.name for pattern in step_patterns - guarded_patterns}
+            unguarded_names = {pattern.name for pattern in listed_patterns - guarded_patterns}
             if unguarded_names:
                 warnings.warn(
                     f"`{step.name}` lists patterns in `apply_to_guarded` that are not guarded "
                     f"before it runs, so listing them has no effect: {unguarded_names}. Guard "
                     "them first with `.text.guard`"
                 )
+
+            if (
+                step.name == "text.replace"
+                and isinstance(target_pattern, NamedPattern)
+                and target_pattern not in guarded_patterns
+            ):
+                replacement = step.parameters["replacement"]
+
+                # A replacement such as a space has nothing in it for segmentation to change
+                if pl.select(pl.lit(replacement).str.contains(VISIBLE)).item():
+                    warnings.warn(
+                        f"`text.replace` replaces the pattern {target_pattern.name!r} with "
+                        f"{replacement!r}, but the pattern is not guarded before it runs, so "
+                        "segmentation can split the replacement or remove its punctuation. Guard "
+                        "the pattern first with `.text.guard`"
+                    )
