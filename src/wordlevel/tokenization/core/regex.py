@@ -132,6 +132,47 @@ NON_STRICT_URL_SEARCH = (
 )
 
 
+# A letter or digit, with any marks that combine with it, e.g. an accent
+_LETTER = r"\p{L}\p{M}*"
+_DIGIT = r"\p{N}\p{M}*"
+
+# Characters inside a number. These are escaped if they look identical to other characters
+_DECIMAL_POINT = r"[.\x{066B}]"  # A period or an Arabic decimal separator
+_SIGN = r"[+\-\x{2212}]"  # The last is a minus sign
+_PERCENT = r"[%％٪‰‱]"
+
+_CARET_EXPONENT = rf"\^{_SIGN}?\d+"
+_SUPERSCRIPT_DIGITS = "[⁰¹²³⁴⁵⁶⁷⁸⁹]+"
+_SUPERSCRIPT_EXPONENT = f"[⁺⁻]?{_SUPERSCRIPT_DIGITS}"
+# A multiplication sign, middle dot or dot operator, then a power of ten, e.g. in `1.5×10⁻³`
+_TIMES_POWER_OF_TEN = (
+    rf"[\x{{00D7}}\x{{00B7}}\x{{22C5}}]10(?:{_CARET_EXPONENT}|{_SUPERSCRIPT_EXPONENT})"
+)
+
+# Joins digits in a search for numbers, so that numbers such as `1'000` and `1_000` are found whole
+_NUMBER_MEDIALS = (*DEFAULT_DIGIT_MEDIALS, "'", "\u2019", "_")
+
+# Each decimal mark is tied to its grouping mark, so `1.234,56` is a number and `1.234.5` is not
+_NUMERAL = "|".join(
+    (
+        r"\d{1,3}(?:,\d{3})+(?:\.\d+)?",  # 9,342.5
+        r"\d{1,2}(?:,\d{2})+,\d{3}(?:\.\d+)?",  # 1,00,000
+        r"\d{1,3}(?:\.\d{3})+(?:,\d+)?",  # 1.234,56
+        r"\d{1,3}(?:['\x{2019}]\d{3})+(?:[.,]\d+)?",  # 1'000.5
+        r"\d{1,3}(?:\x{066C}\d{3})+(?:\x{066B}\d+)?",  # Arabic separators
+        r"\d+(?:[.,\x{066B}]\d+)?",  # 42 and 3.14
+        rf"{_DECIMAL_POINT}\d+",  # .5
+    )
+)
+NUMBER_FULL_MATCH = (
+    rf"(?:(?:{_NUMERAL})(?:[eE]{_SIGN}?\d+|{_TIMES_POWER_OF_TEN})?"
+    rf"|10(?:{_CARET_EXPONENT}|{_SUPERSCRIPT_EXPONENT})"  # 10^6 and 10⁶
+    r"|\d*[¼½¾⅐-⅞↉]"  # ½ and 2½
+    r"|\d+\x{2044}\d+"  # 1⁄2, with a fraction slash
+    rf"){_PERCENT}?"
+)
+
+
 def build_non_strict_url_full_match(domain_endings: Collection[str]) -> str:
     """
     Builds a regex that matches the whole of a URL, which does not need to start with a scheme or
@@ -149,6 +190,25 @@ def build_non_strict_url_full_match(domain_endings: Collection[str]) -> str:
     endings = "|".join(map(re.escape, sorted(domain_endings)))
 
     return rf"{STRICT_URL}|(?:{label}\.)+(?i:{endings}){_URL_TAIL}"
+
+
+def _build_character_class(characters: Collection[str]) -> str:
+    """
+    Builds a regex that matches any one of the given characters.
+    """
+    return f"[{''.join(map(re.escape, sorted(characters)))}]"
+
+
+def _build_joined_pattern(character_pattern: str, medials: Collection[str]) -> str:
+    """
+    Builds a regex that matches characters of one kind in a row, e.g. letters, including any single
+    medials between them.
+    """
+    joined = f"{character_pattern}(?:{INVISIBLE_JOINER}*{character_pattern})*"
+    if medials:
+        joined = f"{joined}(?:{_build_character_class(medials)}{joined})*"
+
+    return joined
 
 
 def build_word_pattern(
@@ -174,19 +234,12 @@ def build_word_pattern(
     Returns:
         The regex that matches a word
     """
-    letter = r"\p{L}\p{M}*"
-    letters = f"{letter}(?:{INVISIBLE_JOINER}*{letter})*"
-    if letter_medials:
-        letters = f"{letters}(?:[{''.join(map(re.escape, sorted(letter_medials)))}]{letters})*"
-
-    digit = r"\p{N}\p{M}*"
-    digits = f"{digit}(?:{INVISIBLE_JOINER}*{digit})*"
-    if digit_medials:
-        digits = f"{digits}(?:[{''.join(map(re.escape, sorted(digit_medials)))}]{digits})*"
+    letters = _build_joined_pattern(_LETTER, medials=letter_medials)
+    digits = _build_joined_pattern(_DIGIT, medials=digit_medials)
 
     mixed_medial = ""
     if mixed_medials:
-        mixed_medial = f"[{''.join(map(re.escape, sorted(mixed_medials)))}]?"
+        mixed_medial = f"{_build_character_class(mixed_medials)}?"
 
     # A word can have letters, digits, or both. If it has both, a mixed medial can only be where
     # letters meet digits, so the regex goes back and forth between the two
@@ -198,3 +251,34 @@ def build_word_pattern(
     )
 
     return f"{letter_initial_word}|{digit_initial_word}"
+
+
+def build_number_search_pattern() -> str:
+    """
+    Builds a regex that finds any text that could be a number.
+
+    A word that contains a digit is found whole, even if it is not a number, e.g. `covid-19` and
+    `192.168.0.1`. Matching it against `NUMBER_FULL_MATCH` then rejects it, so that a part of the
+    word is not mistaken for a number.
+
+    Returns:
+        The regex that finds text that could be a number
+    """
+    letters = _build_joined_pattern(_LETTER, medials=DEFAULT_LETTER_MEDIALS)
+    digits = _build_joined_pattern(_DIGIT, medials=_NUMBER_MEDIALS)
+    mixed_medial = f"{_build_character_class(DEFAULT_MIXED_MEDIALS)}?"
+
+    # A leading decimal point can't follow a letter or digit, e.g. in `No.5`
+    start = rf"(?:\B{_DECIMAL_POINT}+|\b{{start-half}})"
+
+    # The sign in an exponent is not a medial, so a word would stop before it, e.g. in `1e-6`
+    signed_exponent = rf"\d(?:\d|{_DECIMAL_POINT}|,)*[eE]{_SIGN}\d+\b{{end-half}}"
+    word_with_digit = (
+        f"(?:{letters}{mixed_medial})?{digits}"
+        f"(?:{mixed_medial}{letters}{mixed_medial}{digits})*(?:{mixed_medial}{letters})?"
+    )
+
+    # Superscript digits without a sign are already part of a word, e.g. in `10⁶`
+    power = f"(?:{_TIMES_POWER_OF_TEN}|{_CARET_EXPONENT}|[⁺⁻]{_SUPERSCRIPT_DIGITS})?"
+
+    return f"{start}(?:{signed_exponent}|{word_with_digit}){power}{_PERCENT}?"

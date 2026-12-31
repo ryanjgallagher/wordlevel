@@ -8,8 +8,10 @@ from wordlevel.tokenization.core.regex import (
     EMOJI,
     EMOJI_OR_EMOJI_CAPABLE_SYMBOL,
     NON_STRICT_URL_SEARCH,
+    NUMBER_FULL_MATCH,
     STRICT_URL,
     build_non_strict_url_full_match,
+    build_number_search_pattern,
 )
 
 
@@ -197,6 +199,41 @@ class NamedPatterns:
                 ("split_consecutive", split_consecutive),
                 ("include_emoji_capable_symbols", include_emoji_capable_symbols),
             ),
+        )
+
+    def numbers(self) -> NamedPattern:
+        """
+        Matches numbers that are written with digits.
+
+        The following are matched, using the digits of any script:
+
+        - Integers and decimals, e.g. `42`, `3.14`, and `.5`
+        - Numbers with grouped digits, e.g. `9,342`, `1.234,56`, `1'000`, and `1,00,000`
+        - Percentages, e.g. `5%`
+        - Scientific notation, e.g. `1e6`, `1.5×10⁻³`, and `10^6`
+        - Fractions written with a single character or a fraction slash (U+2044), e.g. `½` and `2½`
+
+        Signs and currency symbols are not part of a number, e.g. only `5` is matched in `-5` and
+        `$5`. Years and numeric IDs are matched, since they look the same as other numbers.
+
+        A number is not matched if it is part of something larger, e.g. `covid-19`, `1990s`, `5k`,
+        `10-20`, `1/2`, `10:30`, `2022-01-01`, or `192.168.0.1`. This includes numbers that are
+        directly next to letters in languages written without spaces between words, e.g. Chinese.
+
+        If `segment.by_words` is given additional `mixed_medials`, numbers inside the words that
+        they join are still matched. For example, if `.` is a mixed medial, `19` is matched in
+        `covid.19`.
+
+        If text is normalized with `NFKC` or `NFKD`, numbers should be guarded first, since
+        normalizing changes some of them, e.g. `2½` becomes `21⁄2`.
+
+        Returns:
+            A `NamedPattern` that matches numbers
+        """
+        return NamedPattern(
+            name="numbers",
+            search_pattern=build_number_search_pattern(),
+            full_match_pattern=NUMBER_FULL_MATCH,
         )
 
 

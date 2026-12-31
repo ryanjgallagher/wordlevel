@@ -64,3 +64,20 @@ class TestEmoji:
         tokenizer = Tokenizer().text.guard(emoji).segment.by_words()
 
         assert tokenizer.preview("a😂😂✔🔥 🔥") == [expected]
+
+
+class TestNumbers:
+    def test_agrees_with_words(self):
+        """
+        A word is found whole when searching for numbers, so a number is never cut out of it.
+        """
+        text = "covid-19 covid\u201119 192.168.0.1 x86-64 1990s mp3 1/2 9,342"
+        tokenizer = Tokenizer().text.guard(patterns.numbers()).segment.by_words()
+
+        assert tokenizer.preview(text) == [text.split(" ")]
+
+    def test_guarded(self):
+        # Segmenting by words drops a percent sign and splits an exponent unless they are guarded
+        tokenizer = Tokenizer().text.guard(patterns.numbers()).segment.by_words()
+
+        assert tokenizer.preview("up 5% to 1.5e-6") == [["up", "5%", "to", "1.5e-6"]]
