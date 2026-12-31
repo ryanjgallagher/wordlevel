@@ -15,6 +15,15 @@ from wordlevel.tokenization.core.regex import (
 )
 
 
+URLS_NAME = "urls"
+EMOJI_NAME = "emoji"
+NUMBERS_NAME = "numbers"
+
+# The names of the patterns whose matches can contain matches of other patterns
+CONTAINED_PATTERNS = {
+    URLS_NAME: frozenset({EMOJI_NAME, NUMBERS_NAME}),
+}
+
 # The original generic domains defined in RFC 1591
 DEFAULT_NON_STRICT_DOMAIN_ENDINGS = ("com", "net", "org", "edu", "gov", "mil", "int")
 
@@ -147,7 +156,7 @@ class NamedPatterns:
             full_match_pattern = build_non_strict_url_full_match(domain_endings)
 
         return NamedPattern(
-            name="urls",
+            name=URLS_NAME,
             search_pattern=search_pattern,
             full_match_pattern=full_match_pattern,
             parameters=(
@@ -193,7 +202,7 @@ class NamedPatterns:
             search_pattern = f"(?:{search_pattern})+"
 
         return NamedPattern(
-            name="emoji",
+            name=EMOJI_NAME,
             search_pattern=search_pattern,
             parameters=(
                 ("split_consecutive", split_consecutive),
@@ -231,7 +240,7 @@ class NamedPatterns:
             A `NamedPattern` that matches numbers
         """
         return NamedPattern(
-            name="numbers",
+            name=NUMBERS_NAME,
             search_pattern=build_number_search_pattern(),
             full_match_pattern=NUMBER_FULL_MATCH,
         )

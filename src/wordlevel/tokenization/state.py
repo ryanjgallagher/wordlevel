@@ -9,7 +9,7 @@ import polars as pl
 
 from wordlevel.tokenization.core.fragments import fragments_to_tokens, string_to_fragment
 from wordlevel.tokenization.core.regex import VISIBLE
-from wordlevel.tokenization.patterns import NamedPattern
+from wordlevel.tokenization.patterns import CONTAINED_PATTERNS, NamedPattern
 
 
 ApplyToGuarded: TypeAlias = bool | Iterable[NamedPattern]
@@ -157,13 +157,16 @@ class TokenizerState:
 
         Warns if a step's `apply_to_guarded` lists a pattern that is not guarded before the step
         runs, since listing it has no effect. Also warns if a named pattern is replaced with visible
-        text without being guarded first, since segmentation can split the replacement.
+        text without being guarded first, since segmentation can split the replacement. Finally,
+        warns if a pattern is used before another one that can contain it, e.g. numbers before URLs,
+        since it can cause the text that the larger pattern would match to become malformed.
 
         Raises:
             ValueError: If two different patterns have the same name.
         """
-        # Both of these build up across steps
+        # All of these build up across steps
         seen_patterns: dict[str, NamedPattern] = {}
+        searched_names: frozenset[str] = frozenset()
         guarded_patterns: frozenset[NamedPattern] = frozenset()
 
         for step in (*self.text_steps, *self.token_steps):
@@ -177,12 +180,15 @@ class TokenizerState:
             # The pattern is a string if it is not a named pattern
             target_pattern = step.parameters.get("pattern")
 
+            # The patterns that the step searches the text for, in order
             if is_guard:
-                step_patterns = frozenset(step.parameters["patterns"])
+                searched_patterns = step.parameters["patterns"]
             elif isinstance(target_pattern, NamedPattern):
-                step_patterns = listed_patterns.union({target_pattern})
+                searched_patterns = (target_pattern,)
             else:
-                step_patterns = listed_patterns
+                searched_patterns = ()
+
+            step_patterns = listed_patterns.union(searched_patterns)
 
             # Guarded text is only labeled with a pattern's name, so names have to be unique
             for pattern in step_patterns:
@@ -193,6 +199,23 @@ class TokenizerState:
                     )
 
                 seen_patterns[pattern.name] = pattern
+
+            for pattern in searched_patterns:
+                # If the pattern was already searched for, then its matches were found back then
+                if pattern.name in searched_names:
+                    continue
+
+                contained_names = CONTAINED_PATTERNS.get(pattern.name, frozenset())
+                earlier_names = sorted(contained_names & searched_names)
+                if earlier_names:
+                    warnings.warn(
+                        f"The pattern {pattern.name!r} is used after patterns that can match a "
+                        f"part of it: {earlier_names}. They can cause the text that "
+                        f"{pattern.name!r} would match to become malformed. Consider using "
+                        f"{pattern.name!r} before them"
+                    )
+
+                searched_names = searched_names.union({pattern.name})
 
             if is_guard:
                 guarded_patterns = guarded_patterns.union(step_patterns)
