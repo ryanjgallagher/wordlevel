@@ -43,3 +43,24 @@ class TestUrls:
     def test_domain_endings_without_effect(self):
         with pytest.warns(UserWarning, match="has no effect"):
             patterns.urls(strict=True, non_strict_domain_endings=["de"])
+
+
+class TestEmoji:
+    @pytest.mark.parametrize(
+        ("split_consecutive", "include_emoji_capable_symbols", "expected"),
+        [
+            (True, False, ["a", "😂", "😂", "🔥", "🔥"]),
+            (False, False, ["a", "😂😂", "🔥", "🔥"]),
+            (True, True, ["a", "😂", "😂", "✔", "🔥", "🔥"]),
+            (False, True, ["a", "😂😂✔🔥", "🔥"]),
+        ],
+    )
+    def test_options(self, split_consecutive, include_emoji_capable_symbols, expected):
+        emoji = patterns.emoji(
+            split_consecutive=split_consecutive,
+            include_emoji_capable_symbols=include_emoji_capable_symbols,
+        )
+        # Segmenting by words drops any emojis and symbols that are not guarded
+        tokenizer = Tokenizer().text.guard(emoji).segment.by_words()
+
+        assert tokenizer.preview("a😂😂✔🔥 🔥") == [expected]

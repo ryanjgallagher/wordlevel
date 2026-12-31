@@ -5,6 +5,8 @@ from polars.exceptions import ComputeError
 from wordlevel.tokenization.core.fragments import TEXT_FIELD
 from wordlevel.tokenization.core.regex import (
     DOUBLE_QUOTE,
+    EMOJI,
+    EMOJI_OR_EMOJI_CAPABLE_SYMBOL,
     INVISIBLE,
     NON_STRICT_URL_SEARCH,
     SINGLE_QUOTE,
@@ -74,6 +76,64 @@ class TestVisible:
     )
     def test_visible(self, text):
         assert contains(text, VISIBLE)
+
+
+@pytest.mark.parametrize("pattern", [EMOJI, EMOJI_OR_EMOJI_CAPABLE_SYMBOL])
+class TestEmoji:
+    """
+    Emojis that should match, or text that should not match, whether or not symbols that can be
+    displayed as emojis are included.
+    """
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            pytest.param("a😂b😂🔥", ["😂", "😂", "🔥"], id="next to letters and emojis"),
+            pytest.param("👍🏽👍🏿", ["👍🏽", "👍🏿"], id="skin tones"),
+            pytest.param("\u261d\U0001f3fd", ["\u261d\U0001f3fd"], id="symbol with a skin tone"),
+            pytest.param("🇺🇸🇬🇧", ["🇺🇸", "🇬🇧"], id="flags"),
+            pytest.param("🇺🇸🇬", ["🇺🇸", "🇬"], id="half of a flag"),
+            pytest.param("1\ufe0f\u20e3#\u20e3", ["1\ufe0f\u20e3", "#\u20e3"], id="keycaps"),
+            pytest.param("\u2764\ufe0f", ["\u2764\ufe0f"], id="symbol displayed as an emoji"),
+            pytest.param("\u231a\ufe0e", ["\u231a\ufe0e"], id="emoji displayed as text"),
+            pytest.param(
+                "\U0001f469\u200d\u2695\ufe0f\U0001f469\u200d\u2695",
+                ["\U0001f469\u200d\u2695\ufe0f", "\U0001f469\u200d\u2695"],
+                id="joined emojis",
+            ),
+            pytest.param("😂\u200d", ["😂"], id="joiner with nothing after it"),
+        ],
+    )
+    def test_matches(self, text, expected, pattern):
+        assert find_matches(text, pattern, full_match_pattern=None) == expected
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            pytest.param("5 # * 1990 #tag", id="characters used in keycaps"),
+            pytest.param("♡ ☻ ✓ ✗ ★ ☆ ♪ → ° ─ █", id="symbols that look like emojis"),
+            pytest.param("$ € + = < > ^ | ~ `", id="currency and math symbols"),
+            pytest.param(":) <3 xD ^_^", id="emoticons"),
+            pytest.param("① ½ ²", id="number symbols"),
+            pytest.param("é 漢字 नमस्ते", id="letters and marks"),
+            pytest.param("a\u200db \ufe0f \ufe0e \u200d", id="invisible characters"),
+        ],
+    )
+    def test_no_matches(self, text, pattern):
+        assert find_matches(text, pattern, full_match_pattern=None) == []
+
+
+class TestEmojiCapableSymbols:
+    # The second heart is followed by the character that displays it as text
+    TEXT = "\u2764 \u2764\ufe0e ✔ ☺ © ™ ▶"
+
+    def test_not_emoji(self):
+        assert find_matches(self.TEXT, EMOJI, full_match_pattern=None) == []
+
+    def test_included(self):
+        matches = find_matches(self.TEXT, EMOJI_OR_EMOJI_CAPABLE_SYMBOL, full_match_pattern=None)
+
+        assert matches == self.TEXT.split(" ")
 
 
 class TestInvisible:

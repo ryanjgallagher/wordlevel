@@ -5,6 +5,8 @@ from collections.abc import Hashable, Iterable
 from dataclasses import dataclass
 
 from wordlevel.tokenization.core.regex import (
+    EMOJI,
+    EMOJI_OR_EMOJI_CAPABLE_SYMBOL,
     NON_STRICT_URL_SEARCH,
     STRICT_URL,
     build_non_strict_url_full_match,
@@ -149,6 +151,51 @@ class NamedPatterns:
             parameters=(
                 ("strict", strict),
                 ("non_strict_domain_endings", domain_endings),
+            ),
+        )
+
+    def emoji(
+        self,
+        split_consecutive: bool = True,
+        include_emoji_capable_symbols: bool = False,
+    ) -> NamedPattern:
+        """
+        Matches emojis, e.g. `😂`.
+
+        An emoji that is made of several characters is matched as a whole, e.g. a flag, an emoji
+        with a skin tone, or a family.
+
+        Args:
+            split_consecutive:
+                Whether emojis that directly follow one another are separate matches. If `False`,
+                they are matched together, e.g. `😂😂🔥` is a single match
+            include_emoji_capable_symbols:
+                Whether to also match symbols that can be displayed as emojis, but are displayed as
+                text by default, e.g. `❤`, `✔`, and `©`. When these are followed by the invisible
+                character U+FE0F, they are displayed as emojis, e.g. `❤️`, and are always matched.
+                Unicode has a
+                [fixed list](https://www.unicode.org/reports/tr51/#Emoji_Properties) of the
+                characters that can be displayed as emojis. Similar symbols may not be on it, e.g.
+                `♡`, `✓`, and `★`, and are never matched. Digits, `#`, and `*` are on it, but are
+                only matched as part of a keycap, e.g. `1️⃣`
+
+        Returns:
+            A `NamedPattern` that matches emojis
+        """
+        if include_emoji_capable_symbols:
+            search_pattern = EMOJI_OR_EMOJI_CAPABLE_SYMBOL
+        else:
+            search_pattern = EMOJI
+
+        if not split_consecutive:
+            search_pattern = f"(?:{search_pattern})+"
+
+        return NamedPattern(
+            name="emoji",
+            search_pattern=search_pattern,
+            parameters=(
+                ("split_consecutive", split_consecutive),
+                ("include_emoji_capable_symbols", include_emoji_capable_symbols),
             ),
         )
 

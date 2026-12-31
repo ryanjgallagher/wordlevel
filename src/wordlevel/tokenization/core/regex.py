@@ -37,6 +37,11 @@ EMOJI = (
     rf"|\p{{RI}}{_EXTENDERS})"
 )
 
+# Also matches characters that can be displayed as emojis, but are displayed as text by default, e.g.
+# a heart on its own. Digits, `#` and `*` are left out, even though they can be part of a keycap.
+# Emojis come first, so that one made of several characters is matched whole
+EMOJI_OR_EMOJI_CAPABLE_SYMBOL = rf"(?:{EMOJI}|[\p{{Emoji}}--\p{{EPres}}--[0-9#*]]{_EXTENDERS})"
+
 # Symbols are any that are not displayed as an emoji. Emojis are matched as group 1, so that they
 # can be kept. A symbol followed by U+FE0E is displayed as text, so it is matched before emojis are
 SYMBOL = rf"\p{{S}}\x{{FE0E}}|({EMOJI})|\p{{S}}"
