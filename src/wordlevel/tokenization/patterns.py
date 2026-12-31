@@ -1,7 +1,18 @@
 from __future__ import annotations
 
-from collections.abc import Hashable
+import warnings
+from collections.abc import Hashable, Iterable
 from dataclasses import dataclass
+
+from wordlevel.tokenization.core.regex import (
+    NON_STRICT_URL_SEARCH,
+    STRICT_URL,
+    build_non_strict_url_full_match,
+)
+
+
+# The original generic domains defined in RFC 1591
+DEFAULT_NON_STRICT_DOMAIN_ENDINGS = ("com", "net", "org", "edu", "gov", "mil", "int")
 
 
 @dataclass(frozen=True)
@@ -49,3 +60,97 @@ class NamedPattern:
     search_pattern: str
     full_match_pattern: str | None = None
     parameters: tuple[tuple[str, Hashable], ...] | None = None
+
+
+class NamedPatterns:
+    """
+    An interface for pre-defined named patterns.
+    """
+
+    def urls(
+        self,
+        strict: bool = True,
+        non_strict_domain_endings: Iterable[str] = DEFAULT_NON_STRICT_DOMAIN_ENDINGS,
+    ) -> NamedPattern:
+        """
+        Matches URLs, e.g. `https://example.com/page`.
+
+        Punctuation after a URL is not part of it, e.g. the final period in
+        `"See https://example.com."`. Brackets are only part of a URL if they are balanced, e.g.
+        `https://example.com/a_(b)`.
+
+        In languages that are written without spaces between words, e.g. Japanese, any text that
+        directly follows a URL is matched as part of it.
+
+        Args:
+            strict:
+                Whether a URL must start with `http://`, `https://`, `ftp://`, or `www.`. If
+                `False`, domains without them are also matched if they have one of the endings in
+                `non_strict_domain_endings`, e.g. `example.com`. The domains of email addresses are
+                not matched
+            non_strict_domain_endings:
+                The endings that a domain can have if it does not start with `http://`, `https://`,
+                `ftp://`, or `www.`, without a leading period. Ignored if `strict=True`. The
+                defaults are the original generic domains defined in
+                [RFC 1591](https://www.rfc-editor.org/rfc/rfc1591.txt):
+
+                ```python exec="true" result="text"
+                --8<-- "snippets/tokenization/patterns.py:setup"
+                --8<-- "snippets/tokenization/patterns.py:domain_endings"
+                ```
+
+        Returns:
+            A `NamedPattern` that matches URLs
+
+        Raises:
+            TypeError: If `non_strict_domain_endings` is a single string.
+            ValueError: If a domain ending is empty or starts with a period.
+            ValueError: If there are no domain endings and `strict=False`.
+        """
+        if isinstance(non_strict_domain_endings, str):
+            raise TypeError(
+                "`non_strict_domain_endings` must be a collection of strings, e.g. "
+                f"`[{non_strict_domain_endings!r}]`, got {non_strict_domain_endings!r}"
+            )
+
+        domain_endings = frozenset(non_strict_domain_endings)
+
+        invalid_endings = sorted(
+            ending for ending in domain_endings if not ending or ending.startswith(".")
+        )
+        if invalid_endings:
+            raise ValueError(
+                "Every ending in `non_strict_domain_endings` must be non-empty and have no leading "
+                f"period, e.g. 'com', got {invalid_endings}"
+            )
+
+        if not strict and not domain_endings:
+            raise ValueError(
+                "`non_strict_domain_endings` must have at least one ending if `strict=False`"
+            )
+
+        if strict and domain_endings != frozenset(DEFAULT_NON_STRICT_DOMAIN_ENDINGS):
+            warnings.warn(
+                "`non_strict_domain_endings` has no effect if `strict=True`. Use `strict=False` to "
+                "match domains that do not start with `http://`, `https://`, `ftp://`, or `www.`"
+            )
+
+        if strict:
+            search_pattern = STRICT_URL
+            full_match_pattern = None
+        else:
+            search_pattern = NON_STRICT_URL_SEARCH
+            full_match_pattern = build_non_strict_url_full_match(domain_endings)
+
+        return NamedPattern(
+            name="urls",
+            search_pattern=search_pattern,
+            full_match_pattern=full_match_pattern,
+            parameters=(
+                ("strict", strict),
+                ("non_strict_domain_endings", domain_endings),
+            ),
+        )
+
+
+patterns = NamedPatterns()

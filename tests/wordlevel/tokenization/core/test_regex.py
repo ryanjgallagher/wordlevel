@@ -2,11 +2,31 @@ import polars as pl
 import pytest
 from polars.exceptions import ComputeError
 
-from wordlevel.tokenization.core.regex import DOUBLE_QUOTE, INVISIBLE, SINGLE_QUOTE, VISIBLE
+from wordlevel.tokenization.core.fragments import TEXT_FIELD
+from wordlevel.tokenization.core.regex import (
+    DOUBLE_QUOTE,
+    INVISIBLE,
+    NON_STRICT_URL_SEARCH,
+    SINGLE_QUOTE,
+    STRICT_URL,
+    VISIBLE,
+    build_non_strict_url_full_match,
+)
+from wordlevel.tokenization.core.text import IS_MATCH_FIELD, split_by_pattern
 
 
 def contains(text, pattern):
     return pl.select(pl.lit(text).str.contains(pattern)).item()
+
+
+def find_matches(text, search_pattern, full_match_pattern):
+    slices = pl.select(
+        split_by_pattern(
+            pl.lit(text), search_pattern=search_pattern, full_match_pattern=full_match_pattern
+        )
+    ).item()
+
+    return [piece[TEXT_FIELD] for piece in slices if piece[IS_MATCH_FIELD]]
 
 
 def replace_all(text, pattern, replacement):
@@ -99,3 +119,102 @@ class TestQuotes:
     @pytest.mark.parametrize("text", ['"', "\u2033", "\u00ab"])
     def test_not_double_quote(self, text):
         assert not contains(text, DOUBLE_QUOTE)
+
+
+@pytest.mark.parametrize(
+    ("search_pattern", "full_match_pattern"),
+    [
+        pytest.param(STRICT_URL, None, id="strict"),
+        pytest.param(
+            NON_STRICT_URL_SEARCH, build_non_strict_url_full_match(["com"]), id="non-strict"
+        ),
+    ],
+)
+class TestUrls:
+    """
+    URLs that should match, or not match, whether or not a scheme or `www.` is required.
+    """
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            pytest.param("ftp://a.de www.b.de", ["ftp://a.de", "www.b.de"], id="ftp and www"),
+            pytest.param("HTTPS://A.de", ["HTTPS://A.de"], id="uppercase"),
+            pytest.param("linkhttps://a.com", ["https://a.com"], id="scheme inside a word"),
+            pytest.param("http://user@a.com", ["http://user@a.com"], id="login"),
+            pytest.param("http://localhost:8000/a", ["http://localhost:8000/a"], id="port"),
+            pytest.param("http://[::1]/a", ["http://[::1]/a"], id="IPv6"),
+            pytest.param("http://a_b.c.com", ["http://a_b.c.com"], id="underscore in host"),
+            pytest.param("http://例え.jp/日本", ["http://例え.jp/日本"], id="non-Latin"),
+            pytest.param("http://a.com/I'm_b", ["http://a.com/I'm_b"], id="apostrophe in path"),
+            pytest.param("http://a.com/b_[c]", ["http://a.com/b_[c]"], id="square brackets"),
+            pytest.param("https://a.com/?b=1&c=2#d", ["https://a.com/?b=1&c=2#d"], id="query"),
+        ],
+    )
+    def test_matches(self, text, expected, search_pattern, full_match_pattern):
+        assert find_matches(text, search_pattern, full_match_pattern) == expected
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            pytest.param("https://a.com's", ["https://a.com"], id="possessive"),
+            pytest.param("https://a.com?", ["https://a.com"], id="question mark after host"),
+            pytest.param("https://a.com/b!?", ["https://a.com/b"], id="punctuation after path"),
+            pytest.param("https://a.com/b...", ["https://a.com/b"], id="ellipsis"),
+            pytest.param("(http://a.com/b_(c)).", ["http://a.com/b_(c)"], id="parentheses"),
+            pytest.param("http://a.com/(b", ["http://a.com/"], id="unclosed parenthesis"),
+            pytest.param("'http://a.com/b'", ["http://a.com/b"], id="straight quotes"),
+            pytest.param("“http://a.com/b”", ["http://a.com/b"], id="curly quotes"),
+            pytest.param("<b>http://a.com/b</b>", ["http://a.com/b"], id="HTML tags"),
+            pytest.param("http://a.com。次", ["http://a.com"], id="ideographic period"),
+            pytest.param("https://a.com/b😂", ["https://a.com/b"], id="emoji"),
+            pytest.param("http://a.com,http://b.com", ["http://a.com", "http://b.com"], id="comma"),
+        ],
+    )
+    def test_excludes_text_around_url(self, text, expected, search_pattern, full_match_pattern):
+        assert find_matches(text, search_pattern, full_match_pattern) == expected
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            pytest.param("http:// https://. ftp:///a http://?a=1", id="scheme without a host"),
+            pytest.param("www www. www..com", id="www without a host"),
+            pytest.param("awww.cute wwwww.de _www.a", id="www inside a word"),
+            pytest.param("mailto:a@b.com javascript:alert(1) file:///a/b", id="other schemes"),
+            pytest.param("john.doe@mail.com, a+b@sub.mail.com/a", id="emails"),
+            pytest.param("o'brien@mail.com john!a@mail.com", id="emails with punctuation"),
+            pytest.param("@user.com user@", id="mentions"),
+            pytest.param("end.Then stop.com.Then", id="period without a space"),
+            pytest.param("U.S. e.g. i.e. Ph.D.", id="abbreviations"),
+            pytest.param("3.14 192.168.0.1 v1.2.3", id="numbers"),
+            pytest.param("file.txt main.py a.com.txt obj.com.method", id="files and code"),
+            pytest.param("a.community a.comb a.c0m", id="longer ending"),
+            pytest.param(".com a..com -a.com a-.com a_b.com com", id="invalid domains"),
+        ],
+    )
+    def test_no_matches(self, text, search_pattern, full_match_pattern):
+        assert find_matches(text, search_pattern, full_match_pattern) == []
+
+
+class TestStrictUrl:
+    @pytest.mark.parametrize("text", ["a.com", "a.com/b", "wwwww.a.com", "http:/a.com", "//a.com"])
+    def test_needs_scheme_or_www(self, text):
+        assert find_matches(text, STRICT_URL, full_match_pattern=None) == []
+
+
+class TestNonStrictUrl:
+    @pytest.mark.parametrize(
+        ("domain_endings", "expected"),
+        [
+            (["com"], ["example.com/a", "Example.COM"]),
+            (["de"], ["spiegel.de"]),
+            (["com", "de"], ["example.com/a", "Example.COM", "spiegel.de"]),
+            # The period is not a wildcard, so `bbc.coxuk` doesn't match
+            (["co.uk"], ["bbc.co.uk"]),
+        ],
+    )
+    def test_domain_endings(self, domain_endings, expected):
+        text = "example.com/a, Example.COM, (spiegel.de) bbc.co.uk bbc.coxuk"
+        full_match_pattern = build_non_strict_url_full_match(domain_endings)
+
+        assert find_matches(text, NON_STRICT_URL_SEARCH, full_match_pattern) == expected

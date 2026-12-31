@@ -92,6 +92,59 @@ DEFAULT_DIGIT_MEDIALS = (
 )
 DEFAULT_MIXED_MEDIALS = HYPHENS
 
+# A character inside the part of a URL after its host. An apostrophe only counts if a letter or digit
+# follows it
+_URL_CHARACTER = r"""(?:[^\s<>"'`(){}\[\]\p{Pi}\p{Pf}]|'[\p{L}\p{N}])"""
+# Balanced brackets, e.g. in `/wiki/A_(b)`
+_URL_BRACKETS = r"(?:\([^\s<>()]*\)|\[[^\s<>\[\]]*\])"
+# The last character, which leaves out punctuation such as a final period or question mark
+_URL_END = r"[\p{L}\p{M}\p{N}\-+=_#/&%$@]"
+_URL_BODY = rf"(?:{_URL_CHARACTER}|{_URL_BRACKETS})*(?:{_URL_END}|{_URL_BRACKETS})"
+# An optional port, and an optional path, query or fragment. A `?` or `#` with nothing after it is
+# not part of the URL, but a `/` is
+_URL_TAIL = rf"(?::\d{{1,5}})?(?:/(?:{_URL_BODY})?|[?#]{_URL_BODY})?"
+
+_URL_HOST_LABEL = r"[\p{L}\p{N}_](?:[\p{L}\p{N}_\-]*[\p{L}\p{N}_])?"
+_URL_HOST = rf"{_URL_HOST_LABEL}(?:\.{_URL_HOST_LABEL})*"
+_URL_IPV6_HOST = r"\[[0-9A-Fa-f:.]+\]"
+_URL_LOGIN = r"""[^\s/?#@<>"'()\[\]]+@"""
+
+# URLs that start with a scheme, e.g. `https://`, or with `www.`
+# TODO: Don't match the domain of an email if it starts with `www.`, e.g. `john@www.mail.com`. This
+# needs a full match, since a search can't check for the `@` before it
+# TODO: Split URLs that have nothing between them. Currently, `http://a.comhttp://b.com` matches as
+# `http://a.comhttp`
+STRICT_URL = (
+    rf"(?i:(?:https?|ftp)://)(?:{_URL_LOGIN})?(?:{_URL_HOST}|{_URL_IPV6_HOST}){_URL_TAIL}"
+    # `www.` can't start inside a word
+    rf"|\b{{start-half}}(?i:www\d{{0,3}}\.){_URL_HOST}{_URL_TAIL}"
+)
+
+# Also finds anything that could be a URL without a scheme. It can include `@`, so that an email is
+# found whole and then rejected by the full match
+NON_STRICT_URL_SEARCH = (
+    rf"{STRICT_URL}|[\p{{L}}\p{{N}}_.%+@\-]*[\p{{L}}\p{{N}}_]\.{_URL_HOST_LABEL}{_URL_TAIL}"
+)
+
+
+def build_non_strict_url_full_match(domain_endings: Collection[str]) -> str:
+    """
+    Builds a regex that matches the whole of a URL, which does not need to start with a scheme or
+    `www.` if its domain has one of the given endings.
+
+    Args:
+        domain_endings:
+            The domain endings that a URL without a scheme or `www.` can have, without a leading
+            period, e.g. `com`
+
+    Returns:
+        The regex that matches the whole of a URL
+    """
+    label = r"[\p{L}\p{N}](?:[\p{L}\p{N}\-]*[\p{L}\p{N}])?"
+    endings = "|".join(map(re.escape, sorted(domain_endings)))
+
+    return rf"{STRICT_URL}|(?:{label}\.)+(?i:{endings}){_URL_TAIL}"
+
 
 def build_word_pattern(
     letter_medials: Collection[str],
