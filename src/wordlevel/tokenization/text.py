@@ -406,7 +406,10 @@ class TokenizerText:
         def guard_patterns(fragments: pl.Expr) -> pl.Expr:
             for pattern in sorted_patterns:
                 fragments = guard_named_pattern(
-                    fragments, name=pattern.name, search_pattern=pattern.search_pattern
+                    fragments,
+                    name=pattern.name,
+                    search_pattern=pattern.search_pattern,
+                    full_match_pattern=pattern.full_match_pattern,
                 )
 
             return fragments

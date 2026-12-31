@@ -84,3 +84,35 @@ class TestGuard:
         tokenizer = Tokenizer().text.guard(HASHTAG, MENTION).segment.by_whitespace()
 
         assert tokenizer.preview("hi@you#tag") == [["hi", "@you", "#tag"]]
+
+    @pytest.mark.parametrize(
+        ("search_pattern", "full_match_pattern", "text", "expected"),
+        [
+            pytest.param(
+                r"[A-Z]+-[A-Z0-9]+",
+                r"[A-Z]+-[0-9]+",
+                "ABC-123 ABC-NEW OTHER",
+                ["ABC-123", "abc-new", "other"],
+                id="product IDs",
+            ),
+            pytest.param(
+                r"[A-Za-z]+",
+                r"[A-Z]{2,}",
+                "NASA McDONALD The",
+                ["NASA", "mcdonald", "the"],
+                id="acronyms",
+            ),
+        ],
+    )
+    def test_text_that_fails_the_full_match_is_not_guarded(
+        self, search_pattern, full_match_pattern, text, expected
+    ):
+        """
+        Guarded text keeps its case, and all other text is lowercased.
+        """
+        pattern = NamedPattern(
+            name="pattern", search_pattern=search_pattern, full_match_pattern=full_match_pattern
+        )
+        tokenizer = Tokenizer().text.guard(pattern).text.lowercase().segment.by_whitespace()
+
+        assert tokenizer.preview(text) == [expected]

@@ -16,6 +16,9 @@ from wordlevel.tokenization.core.fragments import (
 from wordlevel.tokenization.core.regex import END_SYMBOLS, START_SYMBOLS, SYMBOL, VISIBLE
 
 
+IS_MATCH_FIELD = "is_match"
+
+
 def replace_pattern(text: pl.Expr, pattern: str, replacement: str, literal: bool) -> pl.Expr:
     """
     Replaces every match of a pattern.
@@ -102,7 +105,88 @@ def escape_replacement(replacement: str) -> str:
     return replacement.replace("$", "$$")
 
 
-def guard_named_pattern(fragments: pl.Expr, name: str, search_pattern: str) -> pl.Expr:
+def split_by_pattern(text: pl.Expr, search_pattern: str, full_match_pattern: str | None) -> pl.Expr:
+    r"""
+    Splits text into the matches of a pattern and the text around them, in text order.
+
+    Text that `search_pattern` finds is only a match if the whole of it also matches
+    `full_match_pattern`. If it doesn't, it is joined to the text around it. This second check is
+    necessary because Polars uses Rust regexes, which have no lookahead or lookbehind, so a search
+    can't check the text around a match. For example, searching for decimals alone would find
+    `192.168` in the IP address `192.168.0.1`.
+
+    The text is first split into pieces: the text found by the search, and the text between. The two
+    take turns, and there is always a piece of text first, even if it is empty. So the pieces that
+    were found by the search are always at odd indices. For example, for the search pattern
+    `\d+(?:\.\d+)*` and the full match pattern `\d+\.\d+`:
+
+    | Index                  | 0         | 1             | 2        | 3      | 4       |
+    |------------------------|-----------|---------------|----------|--------|---------|
+    | Piece                  | `"ping "` | `192.168.0.1` | `" in "` | `3.14` | `" ms"` |
+    | Found by the search?   | no        | yes           | no       | yes    | no      |
+    | Passes the full match? |           | no            |          | yes    |         |
+
+    The text is then sliced again, using only the pieces that are matches. The pieces cover all of
+    the text in order, so each one starts where the lengths of those before it add up to. A slice
+    starts at each match and right after each match, and nowhere else. That is what joins
+    `192.168.0.1` to the text around it:
+
+    | Index           | 0          | 1  | 2  | 3            | 4                  |
+    |-----------------|------------|----|----|--------------|--------------------|
+    | Length          | 5          | 11 | 4  | 4            | 3                  |
+    | Start           | 0          | 5  | 16 | 20           | 24                 |
+    | Starts a slice? | yes, first | no | no | yes, a match | yes, after a match |
+
+    So the slices are `"ping 192.168.0.1 in "`, `3.14`, and `" ms"`.
+
+    Args:
+        text:
+            The text to split
+        search_pattern:
+            The regex that finds possible matches
+        full_match_pattern:
+            The regex that the whole of a possible match must also match. If `None`, everything
+            that `search_pattern` finds is a match
+
+    Returns:
+        An expression for the list of slices, each with the fields `text` and `is_match`. A slice
+        that is not a match is empty if there is no text there
+    """
+    piece = pl.element()
+
+    pieces = merge_in_text_order(
+        between=text.str.split(search_pattern, literal=False),
+        matches=text.str.extract_all(search_pattern),
+    )
+    is_found = pl.int_range(pl.len()) % 2 == 1
+
+    # Every piece is already its own slice
+    if full_match_pattern is None:
+        return pieces.list.eval(pl.struct(piece.alias(TEXT_FIELD), is_found.alias(IS_MATCH_FIELD)))
+
+    is_match = is_found & piece.str.contains(f"^(?:{full_match_pattern})$")
+    starts_slice = is_match | is_match.shift(1, fill_value=True)
+
+    # Lengths and slices both count Unicode code points, so they line up even if a character that a
+    # reader sees is made of several, e.g. an emoji
+    length = piece.str.len_chars().cast(pl.Int64)
+    start = (length.cum_sum() - length).filter(starts_slice)
+    end = start.shift(-1, fill_value=length.sum())
+
+    # Joining the pieces gives back the original text, which can't be referred to in `list.eval`
+    slices = piece.str.join("").str.slice(start, end - start)
+
+    return pieces.list.eval(
+        pl.struct(
+            slices.alias(TEXT_FIELD),
+            is_match.filter(starts_slice).alias(IS_MATCH_FIELD),
+        )
+    )
+
+
+def guard_named_pattern(
+    fragments: pl.Expr, name: str, search_pattern: str, full_match_pattern: str | None
+) -> pl.Expr:
     """
     Splits the text of non-guarded fragments around the matches of a pattern, and guards the
     matches. Text that is already guarded and gaps are unchanged.
@@ -116,6 +200,9 @@ def guard_named_pattern(fragments: pl.Expr, name: str, search_pattern: str) -> p
             The name of the pattern, which labels the text that it guards
         search_pattern:
             The regex that finds the text to guard
+        full_match_pattern:
+            The regex that the whole of the text found by `search_pattern` must also match to be
+            guarded. If `None`, everything that `search_pattern` finds is guarded
 
     Returns:
         An expression for each document's fragments, where each match is its own guarded fragment
@@ -124,19 +211,20 @@ def guard_named_pattern(fragments: pl.Expr, name: str, search_pattern: str) -> p
     text = fragment.struct.field(TEXT_FIELD)
     guarded_by = fragment.struct.field(GUARDED_BY_FIELD)
 
-    between = text.str.split(search_pattern, literal=False).list.eval(
-        new_fragment(pl.element(), guarded_by_name=None)
-    )
-    matches = text.str.extract_all(search_pattern).list.eval(
-        new_fragment(pl.element(), guarded_by_name=name)
+    # Each slice also has a text field, so `text` refers to a slice's text inside `list.eval`
+    is_match = pl.element().struct.field(IS_MATCH_FIELD)
+    new_fragments = (
+        pl.when(is_match)
+        .then(new_fragment(text, guarded_by_name=name))
+        .otherwise(new_fragment(text, guarded_by_name=None))
     )
 
     # Whitespace between matches is kept, since it is still part of the text
-    is_non_empty_between = guarded_by.is_null() & (text != "")
+    is_non_empty_between = ~is_match & (text != "")
     is_visible = text.str.contains(VISIBLE)
-    split_text = merge_in_text_order(between, matches).list.eval(
-        fragment.filter(is_non_empty_between | is_visible)
-    )
+    split_text = split_by_pattern(
+        text, search_pattern=search_pattern, full_match_pattern=full_match_pattern
+    ).list.eval(new_fragments.filter(is_non_empty_between | is_visible))
 
     is_non_guarded = guarded_by.is_null() & text.is_not_null()
 

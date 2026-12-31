@@ -115,7 +115,43 @@ class TestGuardNamedPattern:
     )
     def test_splits_text_around_matches(self, text, expected):
         guarded = evaluate_text_fragments(
-            lambda fragments: guard_named_pattern(fragments, "digit", search_pattern=r"\d"), text
+            lambda fragments: guard_named_pattern(
+                fragments, "digit", search_pattern=r"\d", full_match_pattern=None
+            ),
+            text,
+        )
+
+        assert guarded == expected
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            pytest.param("x 1a y", [("x 1a y", None)], id="rejected inside text"),
+            pytest.param("x1a2", [("x1a", None), ("2", "digit")], id="rejected before accepted"),
+            pytest.param("21ax", [("2", "digit"), ("1ax", None)], id="rejected after accepted"),
+            pytest.param("12", [("1", "digit"), ("2", "digit")], id="adjacent accepted"),
+            # A health worker emoji, which is made of four characters
+            pytest.param(
+                "\U0001f469\u200d\u2695\ufe0f1a\U0001f469\u200d\u2695\ufe0f2\u00e9",
+                [
+                    ("\U0001f469\u200d\u2695\ufe0f1a\U0001f469\u200d\u2695\ufe0f", None),
+                    ("2", "digit"),
+                    ("\u00e9", None),
+                ],
+                id="multi-character emoji",
+            ),
+        ],
+    )
+    def test_match_that_fails_the_full_match_joins_the_text_around_it(self, text, expected):
+        r"""
+        The search finds a digit and any letter after it. The full match rejects those with a
+        letter, even though `\d` matches a part of them.
+        """
+        guarded = evaluate_text_fragments(
+            lambda fragments: guard_named_pattern(
+                fragments, "digit", search_pattern=r"\d[a-z]?", full_match_pattern=r"\d"
+            ),
+            text,
         )
 
         assert guarded == expected
@@ -125,14 +161,20 @@ class TestGuardNamedPattern:
         The dash only matches because a letter comes after it, which is not part of the match.
         """
         guarded = evaluate_text_fragments(
-            lambda fragments: guard_named_pattern(fragments, "dash", search_pattern=r"-\b"), "-a -"
+            lambda fragments: guard_named_pattern(
+                fragments, "dash", search_pattern=r"-\b", full_match_pattern=None
+            ),
+            "-a -",
         )
 
         assert guarded == [("-", "dash"), ("a -", None)]
 
     def test_match_with_no_visible_characters_is_dropped(self):
         guarded = evaluate_text_fragments(
-            lambda fragments: guard_named_pattern(fragments, "space", search_pattern=" "), "a b"
+            lambda fragments: guard_named_pattern(
+                fragments, "space", search_pattern=" ", full_match_pattern=None
+            ),
+            "a b",
         )
 
         assert guarded == [("a", None), ("b", None)]
@@ -144,6 +186,10 @@ class TestGuardNamedPattern:
         ]
         df = pl.DataFrame({"fragments": [fragments]})
 
-        guarded = df.select(guard_named_pattern(pl.col("fragments"), "digit", search_pattern=r"\d"))
+        guarded = df.select(
+            guard_named_pattern(
+                pl.col("fragments"), "digit", search_pattern=r"\d", full_match_pattern=None
+            )
+        )
 
         assert guarded.item().to_list() == fragments
