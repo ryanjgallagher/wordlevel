@@ -29,6 +29,7 @@ TOKENIZER = "wordlevel.tokenization.tokenizer.Tokenizer"
 TOKENIZER_TEXT = "wordlevel.tokenization.text.TokenizerText"
 TOKENIZER_SEGMENTER = "wordlevel.tokenization.segment.TokenizerSegmenter"
 TOKENIZER_TOKEN = "wordlevel.tokenization.token.TokenizerToken"
+NAMED_PATTERNS = "wordlevel.tokenization.patterns.NamedPatterns"
 NAMED_PATTERN = "wordlevel.tokenization.patterns.NamedPattern"
 LEXICONS = "wordlevel.lexicons.lexicon.LexiconLoader"
 LEXICON = "wordlevel.lexicons.core.load.Lexicon"
@@ -105,6 +106,17 @@ API: tuple[Section, ...] = (
                 "Token",
                 index=SUMMARY_TABLE,
                 children=(methods(TOKENIZER_TOKEN, title="Tokenizer.token.{name}"),),
+            ),
+        ),
+    ),
+    Section(
+        "Patterns",
+        index=None,
+        children=(
+            Section(
+                "Pre-defined",
+                index=SUMMARY_TABLE,
+                children=(methods(NAMED_PATTERNS, title="patterns.{name}"),),
             ),
             page(NAMED_PATTERN),
         ),
