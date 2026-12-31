@@ -3,7 +3,7 @@ from wordlevel.comparison.comparison import comp
 from wordlevel.corpus.corpus import Corpus
 from wordlevel.datasets.dataset import Dataset
 from wordlevel.lexicons.lexicon import LexiconLoader, lex
-from wordlevel.tokenization.patterns import NamedPattern
+from wordlevel.tokenization.patterns import NamedPattern, patterns
 from wordlevel.tokenization.tokenizer import Tokenizer
 
 
@@ -22,4 +22,5 @@ __all__ = [
     "__version__",
     "comp",
     "lex",
+    "patterns",
 ]
