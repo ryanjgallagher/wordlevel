@@ -6,13 +6,27 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class NamedPattern:
-    """
+    r"""
     A named regex for a unit of text with a recognizable shape, such as a URL or a number.
+
+    A named pattern can be used to:
+
+    - Protect the text that it matches from later steps, with
+      [`text.guard`][wordlevel.tokenization.text.TokenizerText.guard]
+    - Replace or remove the text that it matches, with
+      [`text.replace`][wordlevel.tokenization.text.TokenizerText.replace] and
+      [`text.exclude`][wordlevel.tokenization.text.TokenizerText.exclude]
+    - Apply a step to the text that it guards, with the `apply_to_guarded` parameter of that step
+
+    Many patterns only need a `search_pattern`. For example, `#\w+` is enough to find hashtags. Add
+    a `full_match_pattern` if the search finds text that should not count as a match, and the regex
+    can't be made stricter without matching only a part of that text.
 
     Patterns use [Rust regex syntax](https://docs.rs/regex/latest/regex/#syntax), which has no
     lookahead, lookbehind or backreferences.
 
-    Two named patterns are equal when all of their attributes are equal.
+    Patterns used in the same tokenizer must have different names. Two named patterns are equal
+    when all of their attributes are equal.
 
     Attributes:
         name:

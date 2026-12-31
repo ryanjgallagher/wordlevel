@@ -16,6 +16,7 @@ class TestApplyToGuarded:
         [
             ("lowercase", {}, "Hi @You #Tag", ["hi", "@you", "#Tag"]),
             ("replace", {"pattern": "a", "replacement": "b"}, "a @a #a", ["b", "@b", "#a"]),
+            ("exclude", {"pattern": "a"}, "xay @xay #xay", ["x", "y", "@x", "y", "#xay"]),
             # `@` is punctuation, so it is also replaced
             (
                 "replace_punctuation",
@@ -76,6 +77,40 @@ class TestApplyToGuarded:
         assert transformed.segment.by_whitespace().preview(text) == [expected]
 
 
+class TestReplace:
+    def test_replacement_for_guarded_pattern_is_guarded(self):
+        """
+        Splitting text into words removes punctuation, so `<tag>` is only kept if it is guarded.
+        """
+        tokenizer = (
+            Tokenizer()
+            .text.guard(HASHTAG, MENTION)
+            .text.replace(HASHTAG, "<tag>")
+            .segment.by_words()
+        )
+
+        assert tokenizer.preview("Hi, @you! #NLProc") == [["Hi", "@you!", "<tag>"]]
+
+
+class TestExclude:
+    def test_literal_pattern_is_not_a_regex(self):
+        tokenizer = Tokenizer().text.exclude(".", literal=True).segment.by_whitespace()
+
+        assert tokenizer.preview("a.b c") == [["a", "b", "c"]]
+
+    @pytest.mark.parametrize(
+        "tokenizer",
+        [
+            pytest.param(Tokenizer(), id="not guarded"),
+            pytest.param(Tokenizer().text.guard(HASHTAG), id="guarded"),
+        ],
+    )
+    def test_named_pattern(self, tokenizer):
+        excluded = tokenizer.text.exclude(HASHTAG).segment.by_whitespace()
+
+        assert excluded.preview("hi #tag you") == [["hi", "you"]]
+
+
 class TestGuard:
     def test_guards_every_pattern(self):
         """
@@ -84,3 +119,45 @@ class TestGuard:
         tokenizer = Tokenizer().text.guard(HASHTAG, MENTION).segment.by_whitespace()
 
         assert tokenizer.preview("hi@you#tag") == [["hi", "@you", "#tag"]]
+
+    def test_earlier_patterns_win(self):
+        url = NamedPattern(name="url", search_pattern=r"https://\S+")
+        text = "https://example.com#about"
+
+        url_first = Tokenizer().text.guard(url, HASHTAG).segment.by_whitespace()
+        hashtag_first = Tokenizer().text.guard(HASHTAG, url).segment.by_whitespace()
+
+        assert url_first.preview(text) == [["https://example.com#about"]]
+        assert hashtag_first.preview(text) == [["https://example.com", "#about"]]
+
+    @pytest.mark.parametrize(
+        ("search_pattern", "full_match_pattern", "text", "expected"),
+        [
+            pytest.param(
+                r"[A-Z]+-[A-Z0-9]+",
+                r"^[A-Z]+-[0-9]+$",
+                "ABC-123 ABC-NEW OTHER",
+                ["ABC-123", "abc-new", "other"],
+                id="full match with anchors",
+            ),
+            pytest.param(
+                r"[A-Za-z]+",
+                r"[A-Z]{2,}",
+                "NASA McDONALD The",
+                ["NASA", "mcdonald", "the"],
+                id="full match without anchors",
+            ),
+        ],
+    )
+    def test_text_that_fails_the_full_match_is_not_guarded(
+        self, search_pattern, full_match_pattern, text, expected
+    ):
+        """
+        Guarded text keeps its case, and all other text is lowercased.
+        """
+        pattern = NamedPattern(
+            name="pattern", search_pattern=search_pattern, full_match_pattern=full_match_pattern
+        )
+        tokenizer = Tokenizer().text.guard(pattern).text.lowercase().segment.by_whitespace()
+
+        assert tokenizer.preview(text) == [expected]

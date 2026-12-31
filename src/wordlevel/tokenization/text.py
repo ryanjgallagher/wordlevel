@@ -1,13 +1,13 @@
 from __future__ import annotations
 
 import re
+import warnings
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, Literal, TypeAlias, get_args
 
 import polars as pl
 
 from wordlevel.tokenization.core.fragments import apply_to_fragments
-from wordlevel.tokenization.core.guard import guard_named_pattern
 from wordlevel.tokenization.core.regex import (
     DOUBLE_QUOTE,
     HYPHENS,
@@ -17,6 +17,9 @@ from wordlevel.tokenization.core.regex import (
 )
 from wordlevel.tokenization.core.text import (
     escape_replacement,
+    exclude_pattern,
+    guard_named_pattern,
+    replace_named_pattern,
     replace_pattern,
     replace_symbols,
 )
@@ -257,7 +260,7 @@ class TokenizerText:
 
     def replace(
         self,
-        pattern: str,
+        pattern: str | NamedPattern,
         replacement: str,
         literal: bool = False,
         apply_to_guarded: ApplyToGuarded = False,
@@ -271,20 +274,35 @@ class TokenizerText:
         Patterns use [Rust regex syntax](https://docs.rs/regex/latest/regex/#syntax), which has no
         lookahead, lookbehind or backreferences.
 
+        If the pattern is a `NamedPattern`, any text that it already guards is also replaced, and
+        the replacement is guarded in its place. That text is replaced as a whole, even if it has
+        changed since it was guarded. Text guarded by other patterns is only searched if
+        `apply_to_guarded` selects it. For example, if URLs and numbers are both guarded, then
+        replacing numbers does not change the `42` in `https://example.com/42`, unless
+        `apply_to_guarded` includes the pattern for URLs.
+
+        To keep a replacement such as `<url>` as a single token, guard the pattern before replacing
+        it. Otherwise, the replacement is ordinary text, and segmentation can split it or remove
+        its punctuation.
+
         Args:
             pattern:
-                The regex to replace the matches of, or the exact text to replace if `literal=True`
+                The regex to replace the matches of, or the exact text to replace if
+                `literal=True`. If it is a `NamedPattern`, the text that it matches is replaced
             replacement:
                 The text to replace each match with. If `literal=False`, `$1` refers to the first
                 group of the pattern, `$0` refers to the whole match, and `$$` is a dollar sign. If
                 text comes right after a group, use braces, e.g. `${1}x`. Otherwise, `$1x` refers
-                to a group named `1x`, and nothing is inserted for it
+                to a group named `1x`, and nothing is inserted for it. If the pattern is a
+                `NamedPattern`, the replacement is always inserted exactly as written
             literal:
                 Whether to treat the pattern and the replacement as exact text, rather than as a
-                regex and a replacement that can refer to its groups
+                regex and a replacement that can refer to its groups. This has no effect if the
+                pattern is a `NamedPattern`
             apply_to_guarded:
                 Whether to also replace matches in all guarded text (`True`), none of it (`False`),
-                or only the text guarded by the given patterns.
+                or only the text guarded by the given patterns. If the pattern is a `NamedPattern`,
+                the text that it guards is always replaced, so it does not need to be included
 
         Returns:
             A new `Tokenizer` that replaces matches before segmenting text
@@ -292,6 +310,40 @@ class TokenizerText:
         Raises:
             TypeError: If `apply_to_guarded` is not a boolean or a collection of named patterns.
         """
+        if isinstance(pattern, NamedPattern):
+            if literal:
+                warnings.warn(
+                    "`literal=True` has no effect when replacing the named pattern "
+                    f"{pattern.name!r}, since a `NamedPattern` is always a regex"
+                )
+
+            parsed_apply_to_guarded = parse_apply_to_guarded(apply_to_guarded)
+            guarded_names = get_guarded_names(parsed_apply_to_guarded)
+
+            def replace_named_matches(fragments: pl.Expr) -> pl.Expr:
+                return replace_named_pattern(
+                    fragments,
+                    name=pattern.name,
+                    search_pattern=pattern.search_pattern,
+                    full_match_pattern=pattern.full_match_pattern,
+                    replacement=replacement,
+                    apply_to_guarded=guarded_names,
+                )
+
+            step = TokenizationStep(
+                name="text.replace",
+                parameters={
+                    "pattern": pattern,
+                    "replacement": replacement,
+                    "literal": literal,
+                    "apply_to_guarded": parsed_apply_to_guarded,
+                },
+                expr=replace_named_matches,
+            )
+
+            return self._tokenizer._update_state(
+                text_steps=(*self._tokenizer._state.text_steps, step)
+            )
 
         def replace_matches(text: pl.Expr) -> pl.Expr:
             return replace_pattern(text, pattern=pattern, replacement=replacement, literal=literal)
@@ -370,6 +422,97 @@ class TokenizerText:
             parameters={"replacement": replacement},
         )
 
+    def exclude(
+        self,
+        pattern: str | NamedPattern,
+        literal: bool = False,
+        apply_to_guarded: ApplyToGuarded = False,
+    ) -> Tokenizer:
+        r"""
+        Removes every match of a pattern from the text.
+
+        The text on either side of a match is kept apart. For example, removing HTML tags from
+        `foo<b>bar` with the pattern `<[^>]+>` gives `foo` and `bar`, rather than `foobar`. To join
+        the text instead, use [`replace`][wordlevel.tokenization.text.TokenizerText.replace] with
+        an empty replacement.
+
+        Text is removed before it is segmented, and a match can be any part of the text. To remove
+        whole tokens instead, e.g. stopwords, see
+        [`token.exclude`][wordlevel.tokenization.token.TokenizerToken.exclude].
+
+        Patterns use [Rust regex syntax](https://docs.rs/regex/latest/regex/#syntax), which has no
+        lookahead, lookbehind or backreferences.
+
+        If the pattern is a `NamedPattern`, any text that it already guards is also removed. That
+        text is removed as a whole, even if it has changed since it was guarded. Text guarded by
+        other patterns is only searched if `apply_to_guarded` selects it. The pattern does not need
+        to be guarded first.
+
+        Args:
+            pattern:
+                The regex to remove the matches of, or the exact text to remove if `literal=True`.
+                If it is a `NamedPattern`, the text that it matches is removed
+            literal:
+                Whether to treat the pattern as exact text, rather than as a regex. This has no
+                effect if the pattern is a `NamedPattern`
+            apply_to_guarded:
+                Whether to also remove matches from all guarded text (`True`), none of it
+                (`False`), or only the text guarded by the given patterns. If the pattern is a
+                `NamedPattern`, the text that it guards is always removed, so it does not need to be
+                included
+
+        Returns:
+            A new `Tokenizer` that removes matches before segmenting text
+
+        Raises:
+            ValueError: If the pattern can match zero characters, e.g. `\d*`.
+            TypeError: If `apply_to_guarded` is not a boolean or a collection of named patterns.
+        """
+        if isinstance(pattern, NamedPattern):
+            if literal:
+                warnings.warn(
+                    "`literal=True` has no effect when excluding the named pattern "
+                    f"{pattern.name!r}, since a `NamedPattern` is always a regex"
+                )
+
+            name = pattern.name
+            search_pattern = pattern.search_pattern
+            full_match_pattern = pattern.full_match_pattern
+        else:
+            name = None
+            search_pattern = pl.escape_regex(pattern) if literal else pattern
+            full_match_pattern = None
+
+        if pl.select(pl.lit("").str.contains(search_pattern)).item():
+            raise ValueError(
+                f"Cannot exclude the pattern {search_pattern!r}: it can match zero characters, "
+                "which would split text between every character"
+            )
+
+        parsed_apply_to_guarded = parse_apply_to_guarded(apply_to_guarded)
+        guarded_names = get_guarded_names(parsed_apply_to_guarded)
+
+        def exclude_matches(fragments: pl.Expr) -> pl.Expr:
+            return exclude_pattern(
+                fragments,
+                name=name,
+                search_pattern=search_pattern,
+                full_match_pattern=full_match_pattern,
+                apply_to_guarded=guarded_names,
+            )
+
+        step = TokenizationStep(
+            name="text.exclude",
+            parameters={
+                "pattern": pattern,
+                "literal": literal,
+                "apply_to_guarded": parsed_apply_to_guarded,
+            },
+            expr=exclude_matches,
+        )
+
+        return self._tokenizer._update_state(text_steps=(*self._tokenizer._state.text_steps, step))
+
     def guard(self, *patterns: NamedPattern) -> Tokenizer:
         r"""
         Identifies text that matches a given pattern, and "guards" it so that later steps leave it
@@ -379,13 +522,18 @@ class TokenizerText:
         steps only change it if they are told to through their `apply_to_guarded` parameter. Steps
         declared before guarding still apply to all of the text.
 
-        Patterns are applied one at a time. Text that is guarded by one pattern is not searched by
-        the patterns after it, and those patterns treat the edges of guarded text as the start or
-        end of the text, e.g. for `^`, `$`, and `\b`.
+        Patterns are applied one at a time, in the order they are given. Text that is guarded by one
+        pattern is not searched by the patterns after it, and those patterns treat the edges of
+        guarded text as the start or end of the text, e.g. for `^`, `$`, and `\b`.
+
+        This means that earlier patterns win. If one pattern can appear inside another, the larger
+        one should come first. For example, the URL `https://example.com#about` contains what looks
+        like a hashtag, so URLs should be guarded before hashtags. Otherwise, `#about` is cut out of
+        the URL.
 
         Args:
             patterns:
-                The patterns to guard. The order they are given in does not matter
+                The patterns to guard, in the order to apply them
 
         Returns:
             A new `Tokenizer` that guards text matching the patterns before segmenting it
@@ -400,20 +548,20 @@ class TokenizerText:
                     "zero characters, which would split text between every character"
                 )
 
-        # Sorting by name is temporary, until patterns are ordered from largest to smallest
-        sorted_patterns = sorted(set(patterns), key=lambda pattern: pattern.name)
-
         def guard_patterns(fragments: pl.Expr) -> pl.Expr:
-            for pattern in sorted_patterns:
+            for pattern in patterns:
                 fragments = guard_named_pattern(
-                    fragments, name=pattern.name, search_pattern=pattern.search_pattern
+                    fragments,
+                    name=pattern.name,
+                    search_pattern=pattern.search_pattern,
+                    full_match_pattern=pattern.full_match_pattern,
                 )
 
             return fragments
 
         step = TokenizationStep(
             name="text.guard",
-            parameters={"patterns": frozenset(patterns)},
+            parameters={"patterns": patterns},
             expr=guard_patterns,
         )
 
