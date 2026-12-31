@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING, Any, Literal, TypeAlias, get_args
 import polars as pl
 
 from wordlevel.tokenization.core.fragments import apply_to_fragments
-from wordlevel.tokenization.core.guard import guard_named_pattern
 from wordlevel.tokenization.core.regex import (
     DOUBLE_QUOTE,
     HYPHENS,
@@ -17,6 +16,7 @@ from wordlevel.tokenization.core.regex import (
 )
 from wordlevel.tokenization.core.text import (
     escape_replacement,
+    guard_named_pattern,
     replace_pattern,
     replace_symbols,
 )
