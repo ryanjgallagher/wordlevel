@@ -379,13 +379,18 @@ class TokenizerText:
         steps only change it if they are told to through their `apply_to_guarded` parameter. Steps
         declared before guarding still apply to all of the text.
 
-        Patterns are applied one at a time. Text that is guarded by one pattern is not searched by
-        the patterns after it, and those patterns treat the edges of guarded text as the start or
-        end of the text, e.g. for `^`, `$`, and `\b`.
+        Patterns are applied one at a time, in the order they are given. Text that is guarded by one
+        pattern is not searched by the patterns after it, and those patterns treat the edges of
+        guarded text as the start or end of the text, e.g. for `^`, `$`, and `\b`.
+
+        This means that earlier patterns win. If one pattern can appear inside another, the larger
+        one should come first. For example, the URL `https://example.com#about` contains what looks
+        like a hashtag, so URLs should be guarded before hashtags. Otherwise, `#about` is cut out of
+        the URL.
 
         Args:
             patterns:
-                The patterns to guard. The order they are given in does not matter
+                The patterns to guard, in the order to apply them
 
         Returns:
             A new `Tokenizer` that guards text matching the patterns before segmenting it
@@ -400,11 +405,8 @@ class TokenizerText:
                     "zero characters, which would split text between every character"
                 )
 
-        # Sorting by name is temporary, until patterns are ordered from largest to smallest
-        sorted_patterns = sorted(set(patterns), key=lambda pattern: pattern.name)
-
         def guard_patterns(fragments: pl.Expr) -> pl.Expr:
-            for pattern in sorted_patterns:
+            for pattern in patterns:
                 fragments = guard_named_pattern(
                     fragments,
                     name=pattern.name,
@@ -416,7 +418,7 @@ class TokenizerText:
 
         step = TokenizationStep(
             name="text.guard",
-            parameters={"patterns": frozenset(patterns)},
+            parameters={"patterns": patterns},
             expr=guard_patterns,
         )
 

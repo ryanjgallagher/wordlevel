@@ -168,7 +168,7 @@ class TokenizerState:
             is_guard = step.name == "text.guard"
 
             if is_guard:
-                step_patterns = step.parameters["patterns"]
+                step_patterns = frozenset(step.parameters["patterns"])
             else:
                 step_patterns = step.parameters.get("apply_to_guarded")
 

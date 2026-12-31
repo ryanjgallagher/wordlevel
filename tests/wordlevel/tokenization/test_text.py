@@ -85,22 +85,32 @@ class TestGuard:
 
         assert tokenizer.preview("hi@you#tag") == [["hi", "@you", "#tag"]]
 
+    def test_earlier_patterns_win(self):
+        url = NamedPattern(name="url", search_pattern=r"https://\S+")
+        text = "https://example.com#about"
+
+        url_first = Tokenizer().text.guard(url, HASHTAG).segment.by_whitespace()
+        hashtag_first = Tokenizer().text.guard(HASHTAG, url).segment.by_whitespace()
+
+        assert url_first.preview(text) == [["https://example.com#about"]]
+        assert hashtag_first.preview(text) == [["https://example.com", "#about"]]
+
     @pytest.mark.parametrize(
         ("search_pattern", "full_match_pattern", "text", "expected"),
         [
             pytest.param(
                 r"[A-Z]+-[A-Z0-9]+",
-                r"[A-Z]+-[0-9]+",
+                r"^[A-Z]+-[0-9]+$",
                 "ABC-123 ABC-NEW OTHER",
                 ["ABC-123", "abc-new", "other"],
-                id="product IDs",
+                id="full match with anchors",
             ),
             pytest.param(
                 r"[A-Za-z]+",
                 r"[A-Z]{2,}",
                 "NASA McDONALD The",
                 ["NASA", "mcdonald", "the"],
-                id="acronyms",
+                id="full match without anchors",
             ),
         ],
     )
